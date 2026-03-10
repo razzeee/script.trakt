@@ -418,57 +418,31 @@ class SyncMovies:
                 return
 
             logger.debug(
-                f"[Movies Sync] {len(kodiMoviesToUpdate):d} movie(s) progress will be updated in Kodi"
+                f"[Movies Sync] {len(kodiMoviesToUpdate)} movie(s) need a playback progress update"
             )
-
             self.sync.UpdateProgress(
-                fromPercent,
-                line1="",
-                line2=kodiUtilities.getString(32126) % len(kodiMoviesToUpdate),
+                fromPercent, line1="", line2=kodiUtilities.getString(32117)
             )
+            media_type = "movie"
+            requests = []
             for movie in kodiMoviesToUpdate:
-                if not movie["runtime"]:
-                    movie["runtime"] = self.sync.traktapi.getRuntimeSeconds(
-                        movie["ids"]["trakt"]
-                    )
-            # need to calculate the progress in int from progress in percent from Trakt
-            # split movie list into chunks of 50
-            chunksize = 50
-            chunked_movies = utilities.chunks(
-                [
-                    {
-                        "jsonrpc": "2.0",
-                        "id": i,
-                        "method": "VideoLibrary.SetMovieDetails",
-                        "params": {
-                            "movieid": kodiMoviesToUpdate[i]["movieid"],
-                            "resume": {
-                                "position": kodiMoviesToUpdate[i]["runtime"]
-                                / 100.0
-                                * kodiMoviesToUpdate[i]["progress"],
-                                "total": kodiMoviesToUpdate[i]["runtime"],
-                            },
-                        },
-                    }
-                    for i in range(len(kodiMoviesToUpdate))
-                    if kodiMoviesToUpdate[i]["runtime"] > 0
-                ],
-                chunksize,
-            )
-            x = float(len(kodiMoviesToUpdate))
-            for i, (chunk) in enumerate(chunked_movies, start=1):
                 if self.sync.IsCanceled():
                     return
-                y = ((i / x) * (toPercent - fromPercent)) + fromPercent
-                self.sync.UpdateProgress(
-                    int(y),
-                    line2=kodiUtilities.getString(32127) % (min(x, i * chunksize), x),
+                requests.append(
+                    self.sync.buildKodiPlaybackRequest(
+                        media_type,
+                        movie["movieid"],
+                        movie.get("runtime"),
+                        movie["progress"],
+                        (movie.get("ids") or {}).get("trakt"),
+                    )
                 )
-                kodiUtilities.kodiJsonRequest(chunk)
 
-            self.sync.UpdateProgress(
+            self.sync.writeKodiPlaybackProgress(
+                media_type,
+                requests,
+                fromPercent,
                 toPercent,
-                line2=kodiUtilities.getString(32128) % len(kodiMoviesToUpdate),
             )
 
     def __syncMovieRatings(

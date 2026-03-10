@@ -81,7 +81,8 @@ class Scrobbler:
                         response = self.__scrobble("stop")
                         if response is not None:
                             logger.debug(f"Scrobble response: {response!s}")
-                            self.videosToRate.append(self.curVideoInfo)
+                            if self.curVideoInfo:
+                                self.videosToRate.append(self.curVideoInfo)
                             # update current information
                             self.curMPEpisode = epIndex
                             episode_details = kodiUtilities.getEpisodeDetailsFromKodi(
@@ -204,6 +205,7 @@ class Scrobbler:
         self.curVideo = data
         self.curVideoInfo = None
         self.videosToRate = []
+        self.__resetMultipartProgress()
 
         if (
             not kodiUtilities.getSettingAsBool("scrobble_fallback")
@@ -374,37 +376,15 @@ class Scrobbler:
             self.isPlaying = True
             self.isPaused = False
 
-            result = {}
+            if not self.curVideoInfo:
+                return
+
             if kodiUtilities.getSettingAsBool(
                 "scrobble_movie"
             ) or kodiUtilities.getSettingAsBool("scrobble_episode"):
                 result = self.__scrobble("start")
-            elif (
-                kodiUtilities.getSettingAsBool("rate_movie")
-                and utilities.isMovie(self.curVideo["type"])
-                and "ids" in self.curVideoInfo
-            ):
-                best_id, _ = utilities.best_id(
-                    self.curVideoInfo["ids"], self.curVideo["type"]
-                )
-                result = {"movie": self.traktapi.getMovieSummary(best_id).to_dict()}
-            elif (
-                kodiUtilities.getSettingAsBool("rate_episode")
-                and utilities.isEpisode(self.curVideo["type"])
-                and "ids" in self.traktShowSummary
-            ):
-                best_id, _id_type = utilities.best_id(
-                    self.traktShowSummary["ids"], self.curVideo["type"]
-                )
-                result = {
-                    "show": self.traktapi.getShowSummary(best_id).to_dict(),
-                    "episode": self.traktapi.getEpisodeSummary(
-                        best_id,
-                        self.curVideoInfo["season"],
-                        self.curVideoInfo["number"],
-                    ).to_dict(),
-                }
-                result["episode"]["season"] = self.curVideoInfo["season"]
+            else:
+                result = self.__getRatingSummary()
 
             if result and "id" in self.curVideo:
                 if utilities.isMovie(self.curVideo["type"]) and "movie" in result:
@@ -414,43 +394,86 @@ class Scrobbler:
 
             self.__preFetchUserRatings(result)
 
-    def __preFetchUserRatings(self, result: dict) -> None:
-        if result:
-            if (
-                utilities.isMovie(self.curVideo["type"])
-                and kodiUtilities.getSettingAsBool("rate_movie")
-                and "movie" in result
-            ):
-                # pre-get summary information, for faster rating dialog.
+    def __getRatingSummary(self) -> dict:
+        media_type = self.curVideo["type"]
+        if media_type not in ("movie", "episode") or not kodiUtilities.getSettingAsBool(
+            f"rate_{media_type}"
+        ):
+            return {}
+
+        media = (
+            self.curVideoInfo
+            if utilities.isMovie(media_type)
+            else self.traktShowSummary
+        )
+        ids = (media or {}).get("ids")
+        if not isinstance(ids, dict):
+            return {}
+        match = utilities.best_id(
+            {
+                id_type: value
+                for id_type, value in ids.items()
+                if isinstance(value, (str, int)) and value
+            },
+            media_type,
+        )
+        if not match:
+            return {}
+
+        trakt_lookup_id, _ = match
+        if utilities.isMovie(media_type):
+            return {"movie": self.traktapi.getMovieSummary(trakt_lookup_id).to_dict()}
+
+        season = self.curVideoInfo.get("season")
+        number = self.curVideoInfo.get("number")
+        if season is None or number is None:
+            return {}
+        episode = self.traktapi.getEpisodeSummary(
+            trakt_lookup_id, season, number
+        ).to_dict()
+        episode["season"] = season
+        return {
+            "show": self.traktapi.getShowSummary(trakt_lookup_id).to_dict(),
+            "episode": episode,
+        }
+
+    def __preFetchUserRatings(self, result: dict | None) -> None:
+        if not result:
+            return
+
+        media_type = self.curVideo["type"]
+        if utilities.isMovie(media_type) and kodiUtilities.getSettingAsBool(
+            "rate_movie"
+        ):
+            movie = result.get("movie") or {}
+            trakt_id = (movie.get("ids") or {}).get("trakt")
+            if trakt_id is not None:
                 logger.debug(
                     "Movie rating is enabled, pre-fetching summary information."
                 )
-                self.curVideoInfo = result["movie"]
-                self.curVideoInfo["user"] = {
-                    "ratings": self.traktapi.getMovieRatingForUser(
-                        result["movie"]["ids"]["trakt"], "trakt"
-                    )
+                self.curVideoInfo = movie
+                movie["user"] = {
+                    "ratings": self.traktapi.getMovieRatingForUser(trakt_id, "trakt")
                 }
-            elif (
-                utilities.isEpisode(self.curVideo["type"])
-                and kodiUtilities.getSettingAsBool("rate_episode")
-                and "episode" in result
-                and "show" in result
-            ):
-                # pre-get summary information, for faster rating dialog.
+        elif utilities.isEpisode(media_type) and kodiUtilities.getSettingAsBool(
+            "rate_episode"
+        ):
+            show = result.get("show") or {}
+            episode = result.get("episode") or {}
+            trakt_id = (show.get("ids") or {}).get("trakt")
+            season = episode.get("season")
+            number = episode.get("number")
+            if trakt_id is not None and season is not None and number is not None:
                 logger.debug(
                     "Episode rating is enabled, pre-fetching summary information."
                 )
-                self.curVideoInfo = result["episode"]
-                self.curVideoInfo["user"] = {
+                self.curVideoInfo = episode
+                episode["user"] = {
                     "ratings": self.traktapi.getEpisodeRatingForUser(
-                        result["show"]["ids"]["trakt"],
-                        self.curVideoInfo["season"],
-                        self.curVideoInfo["number"],
-                        "trakt",
+                        trakt_id, season, number, "trakt"
                     )
                 }
-            logger.debug(f"Pre-Fetch result: {result}; Info: {self.curVideoInfo}")
+        logger.debug(f"Pre-Fetch result: {result}; Info: {self.curVideoInfo}")
 
     def playbackResumed(self) -> None:
         if not self.isPlaying or self.isPVR:
@@ -482,33 +505,39 @@ class Scrobbler:
         self.transitionCheck(isSeek=True)
 
     def playbackEnded(self) -> None:
-        if not self.isPVR:
-            self.videosToRate.append(self.curVideoInfo)
         if not self.isPlaying:
             return
 
         logger.debug("playbackEnded()")
-        if not self.videosToRate and not self.isPVR:
-            logger.debug("Warning: Playback ended but video forgotten.")
-            return
+        if not self.isPVR and self.curVideoInfo:
+            self.videosToRate.append(self.curVideoInfo)
         self.isPlaying = False
-        self.stopScrobbler = False
-        if self.watchedTime != 0:
-            if "type" in self.curVideo:
+        try:
+            if self.watchedTime and self.curVideo and "type" in self.curVideo:
                 self.__scrobble("stop")
-                ratingCheck(
-                    self.curVideo["type"],
-                    self.videosToRate,
-                    self.watchedTime,
-                    self.videoDuration,
-                )
+                if self.videosToRate:
+                    ratingCheck(
+                        self.curVideo["type"],
+                        self.videosToRate,
+                        self.watchedTime,
+                        self.videoDuration,
+                    )
+        finally:
+            self.stopScrobbler = False
+            self.isPaused = False
+            self.pausedAt = 0
             self.watchedTime = 0
             self.isPVR = False
             self.isMultiPartEpisode = False
-        self.videosToRate = []
-        self.curVideoInfo = None
-        self.curVideo = None
-        self.playlistIndex = 0
+            self.__resetMultipartProgress()
+            self.videosToRate = []
+            self.curVideoInfo = None
+            self.curVideo = None
+            self.playlistIndex = 0
+
+    def __resetMultipartProgress(self) -> None:
+        self.curMPEpisode = 0
+        self.lastMPCheck = 0
 
     def __calculateWatchedPercent(self) -> float:
         # we need to floor this, so this calculation yields the same result as the playback progress calculation
@@ -550,10 +579,13 @@ class Scrobbler:
                 adjustedDuration = int(
                     self.videoDuration / self.curVideo["multi_episode_count"]
                 )
-                watchedPercent = (
-                    (self.watchedTime - (adjustedDuration * self.curMPEpisode))
-                    / adjustedDuration
-                ) * 100
+                if adjustedDuration > 0:
+                    watchedPercent = (
+                        (self.watchedTime - (adjustedDuration * self.curMPEpisode))
+                        / adjustedDuration
+                    ) * 100
+                else:
+                    watchedPercent = 0
 
             logger.debug(f"scrobble sending show object: {self.traktShowSummary!s}")
             logger.debug(f"scrobble sending episode object: {self.curVideoInfo!s}")

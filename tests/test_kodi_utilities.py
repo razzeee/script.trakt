@@ -1,13 +1,9 @@
 import sys
-from unittest import mock
 
-xbmc_mock = mock.Mock()
-sys.modules["xbmc"] = xbmc_mock
-xbmcgui_mock = mock.Mock()
-sys.modules["xbmcgui"] = xbmcgui_mock
-xbmcaddon_mock = mock.Mock()
-sys.modules["xbmcaddon"] = xbmcaddon_mock
 from resources.lib import kodiUtilities
+
+xbmcgui_mock = sys.modules["xbmcgui"]
+xbmcaddon_mock = sys.modules["xbmcaddon"]
 
 
 def test_notification():

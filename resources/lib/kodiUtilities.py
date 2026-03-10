@@ -59,11 +59,13 @@ def getString(string_id: int) -> str:
     return __addon__.getLocalizedString(string_id)
 
 
-def kodiJsonRequest(params: dict) -> dict | list | None:
+def kodiJsonRequest(params: dict | list[dict]) -> dict | list | None:
     data = json.dumps(params)
     request = xbmc.executeJSONRPC(data)
 
     response = json.loads(request)
+    if isinstance(params, list):
+        return response if isinstance(response, list) else None
 
     try:
         if "result" in response:

@@ -1,11 +1,11 @@
 import logging
 from collections.abc import Callable
-from typing import Any
+from typing import Any, Literal
 
 import xbmc
 import xbmcgui
 
-from resources.lib import syncEpisodes, syncMovies, utilities
+from resources.lib import kodiUtilities, syncEpisodes, syncMovies, utilities
 from resources.lib.kodiUtilities import getSettingAsBool, getString, notification
 from resources.lib.traktapi import SYNC_MESSAGES, TraktSyncError
 
@@ -82,6 +82,85 @@ class Sync:
             return getSettingAsBool("trakt_movie_playback")
         else:
             return getSettingAsBool("trakt_episode_playback")
+
+    def buildKodiPlaybackRequest(
+        self,
+        media_type: Literal["movie", "episode"],
+        kodi_id: int,
+        runtime_seconds: float | None,
+        progress_percent: float,
+        trakt_id: int | str | None,
+        *,
+        season_and_episode: tuple[int, int] | None = None,
+    ) -> dict | None:
+        if (media_type == "episode") != (season_and_episode is not None):
+            raise ValueError("Only episode requests require season and episode numbers")
+
+        if (runtime_seconds is None or runtime_seconds <= 0) and trakt_id:
+            runtime_seconds = self.traktapi.getRuntimeSeconds(
+                trakt_id, season_and_episode
+            )
+        if runtime_seconds is None or runtime_seconds <= 0:
+            return None
+
+        return {
+            "jsonrpc": "2.0",
+            "method": f"VideoLibrary.Set{media_type.title()}Details",
+            "params": {
+                f"{media_type}id": kodi_id,
+                "resume": {
+                    "position": runtime_seconds / 100 * progress_percent,
+                    "total": runtime_seconds,
+                },
+            },
+        }
+
+    def writeKodiPlaybackProgress(
+        self,
+        media_type: Literal["movie", "episode"],
+        candidates: list[dict | None],
+        from_percent: int,
+        to_percent: int,
+    ) -> None:
+        requests = [request for request in candidates if request is not None]
+        updating_string, updated_string = {
+            "movie": (32127, 32128),
+            "episode": (32130, 32131),
+        }[media_type]
+        if media_type == "movie":
+            self.UpdateProgress(
+                from_percent, line2=kodiUtilities.getString(32126) % len(requests)
+            )
+
+        for request_id, request in enumerate(requests):
+            request["id"] = request_id
+
+        updated = 0
+        attempted = 0
+        total = len(requests)
+        for batch in utilities.chunks(requests, 50):
+            if self.IsCanceled():
+                return
+            attempted += len(batch)
+            percent = from_percent + (attempted / total) * (to_percent - from_percent)
+            self.UpdateProgress(
+                int(percent),
+                line2=kodiUtilities.getString(updating_string) % (attempted, total),
+            )
+            responses = kodiUtilities.kodiJsonRequest(batch) or []
+            batch_ids = {request["id"] for request in batch}
+            successful_ids = {
+                response.get("id")
+                for response in responses
+                if isinstance(response, dict)
+                and "result" in response
+                and isinstance(response.get("id"), int)
+            }
+            updated += len(batch_ids & successful_ids)
+
+        self.UpdateProgress(
+            to_percent, line2=kodiUtilities.getString(updated_string) % updated
+        )
 
     def __syncCollectionCheck(self, media_type: str) -> bool:
         if media_type == "movies":

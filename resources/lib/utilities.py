@@ -375,7 +375,7 @@ def compareMovies(
                 elif playback:
                     if "movieid" not in movie_col1:
                         movie_col1["movieid"] = movie_col2["movieid"]
-                    movie_col1["runtime"] = movie_col2["runtime"]
+                    movie_col1["runtime"] = movie_col2.get("runtime")
                     movies.append(movie_col1)
                 elif rating:
                     if (
@@ -516,9 +516,9 @@ def compareEpisodes(
                                                     "ids"
                                                 ]["episodeid"]
                                             }
-                                    eps[ep]["runtime"] = season_col2[season][ep][
+                                    eps[ep]["runtime"] = season_col2[season][ep].get(
                                         "runtime"
-                                    ]
+                                    )
                                 season_diff[season] = eps
                         elif rating:
                             t = list(set(a).intersection(set(b)))
