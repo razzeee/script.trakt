@@ -76,6 +76,12 @@ class traktService:
                     )
                 else:
                     logger.debug("There already is a sync in progress.")
+                    if not data["silent"]:
+                        kodiUtilities.notification(
+                            kodiUtilities.getString(32194) or "Trakt sync in progress",
+                            kodiUtilities.getString(32195)
+                            or "A library sync is already running. Try again when it finishes.",
+                        )
             elif action == "settings":
                 kodiUtilities.showSettings()
             elif action == "auth_info":

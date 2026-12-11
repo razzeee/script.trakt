@@ -254,6 +254,14 @@ msgctxt "#32062"
 msgid "Sync complete"
 msgstr ""
 
+msgctxt "#32194"
+msgid "Trakt sync in progress"
+msgstr ""
+
+msgctxt "#32195"
+msgid "A library sync is already running. Try again when it finishes."
+msgstr ""
+
 msgctxt "#32063"
 msgid "%i movie(s) will be added to Trakt collection"
 msgstr ""
