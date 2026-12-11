@@ -62,6 +62,27 @@ def getFormattedItemName(type: str, info: dict) -> str:
     return s
 
 
+def formatShowEpisodes(show: dict, short: bool = False) -> str:
+    if "seasons" not in show:
+        parts = ["All"]
+    else:
+        parts = []
+        for season in show["seasons"]:
+            if short:
+                part = ", ".join(
+                    f"S{season['number']:02d}E{episode['number']:02d}"
+                    for episode in season["episodes"]
+                )
+            else:
+                episodes = ", ".join(
+                    str(episode["number"]) for episode in season.get("episodes", [])
+                )
+                part = f"Season: {season.get('number')}, Episodes: {episodes}"
+            parts.append(part)
+    tvdb_id = show["ids"].get("tvdb", "No id")
+    return f"{show['title']} [tvdb: {tvdb_id}] - {', '.join(parts)}"
+
+
 def __findInList(list_data: list, case_sensitive: bool = True, **kwargs) -> dict | None:
     for item in list_data:
         i = 0

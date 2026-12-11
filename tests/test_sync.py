@@ -4,10 +4,8 @@ from unittest import mock
 
 import pytest
 
-from resources.lib import kodiUtilities
-from resources.lib.sync import Sync
-from resources.lib.syncEpisodes import SyncEpisodes
-from resources.lib.syncMovies import SyncMovies
+from resources.lib import kodiUtilities, utilities
+from resources.lib.sync import ResumeSyncResult, Sync
 
 
 @pytest.fixture
@@ -33,24 +31,21 @@ def playback_sync(monkeypatch):
 
 
 def test_get_show_as_string_formats_season_and_episodes():
-    sync_episodes = SyncEpisodes.__new__(SyncEpisodes)
     show = {
         "title": "Test Show",
         "ids": {"tvdb": "123"},
         "seasons": [{"number": 1, "episodes": [{"number": 1}, {"number": 2}]}],
     }
-    assert sync_episodes._SyncEpisodes__getShowAsString(show, short=True) == (
+    assert utilities.formatShowEpisodes(show, short=True) == (
         "Test Show [tvdb: 123] - S01E01, S01E02"
     )
-    assert sync_episodes._SyncEpisodes__getShowAsString(show) == (
+    assert utilities.formatShowEpisodes(show) == (
         "Test Show [tvdb: 123] - Season: 1, Episodes: 1, 2"
     )
 
 
 def test_movie_progress_counts_only_successful_updates(playback_sync):
     sync, execute_json_rpc = playback_sync
-    sync_movies = SyncMovies.__new__(SyncMovies)
-    sync_movies.sync = sync
     trakt_movies = {
         "movies": [
             {"ids": {"tmdb": number, "trakt": number}, "progress": 50}
@@ -73,8 +68,9 @@ def test_movie_progress_counts_only_successful_updates(playback_sync):
         ]
     )
 
-    sync_movies._SyncMovies__addMovieProgressToKodi(trakt_movies, kodi_movies, 10, 20)
+    result = sync.syncPlaybackProgress("movie", trakt_movies, kodi_movies, 10, 20)
 
+    assert result == ResumeSyncResult(candidates=3, attempted=2, confirmed=1)
     assert sync.traktapi.getMovieSummary.call_args_list == [
         mock.call(1, extended="full"),
         mock.call(3, extended="full"),
@@ -103,8 +99,6 @@ def test_episode_progress_uses_trakt_runtime_when_kodi_runtime_is_missing(
     playback_sync, runtime
 ):
     sync, execute_json_rpc = playback_sync
-    sync_episodes = SyncEpisodes.__new__(SyncEpisodes)
-    sync_episodes.sync = sync
     show = {"title": "Test Show", "year": 2020, "ids": {"tvdb": 1, "trakt": 12}}
     trakt_shows = {
         "shows": [
@@ -129,15 +123,15 @@ def test_episode_progress_uses_trakt_runtime_when_kodi_runtime_is_missing(
     )
     execute_json_rpc.return_value = '[{"jsonrpc":"2.0","id":0,"result":"OK"}]'
 
-    sync_episodes._SyncEpisodes__addEpisodeProgressToKodi(
-        trakt_shows, kodi_shows, 10, 20
-    )
+    result = sync.syncPlaybackProgress("episode", trakt_shows, kodi_shows, 10, 20)
 
     sync.traktapi.getEpisodeSummary.assert_called_once_with(12, 1, 2, extended="full")
     if runtime is None:
+        assert result == ResumeSyncResult(candidates=1)
         execute_json_rpc.assert_not_called()
         sync.UpdateProgress.assert_called_once_with(20, line2="Updated 0 episodes")
     else:
+        assert result == ResumeSyncResult(candidates=1, attempted=1, confirmed=1)
         execute_json_rpc.assert_called_once()
         assert json.loads(execute_json_rpc.call_args.args[0]) == [
             {
@@ -148,3 +142,51 @@ def test_episode_progress_uses_trakt_runtime_when_kodi_runtime_is_missing(
             }
         ]
         sync.UpdateProgress.assert_called_with(20, line2="Updated 1 episodes")
+
+
+@pytest.mark.parametrize("cancel_after_first_batch", [False, True])
+def test_movie_progress_reports_writes_across_batches(
+    playback_sync, cancel_after_first_batch
+):
+    sync, execute_json_rpc = playback_sync
+    trakt_movies = {
+        "movies": [{"ids": {"tmdb": number}, "progress": 25} for number in range(1, 53)]
+    }
+    kodi_movies = [
+        {"ids": {"tmdb": number}, "movieid": number, "runtime": 120}
+        for number in range(1, 53)
+    ]
+
+    def respond_to_batch(payload):
+        requests = json.loads(payload)
+        return json.dumps(
+            [{"id": request["id"], "result": "OK"} for request in reversed(requests)]
+        )
+
+    execute_json_rpc.side_effect = respond_to_batch
+    sync.IsCanceled.side_effect = lambda: (
+        cancel_after_first_batch and execute_json_rpc.called
+    )
+
+    result = sync.syncPlaybackProgress("movie", trakt_movies, kodi_movies, 10, 20)
+
+    attempted = 50 if cancel_after_first_batch else 52
+    assert result == ResumeSyncResult(
+        candidates=52,
+        attempted=attempted,
+        confirmed=attempted,
+        canceled=cancel_after_first_batch,
+    )
+    batches = [json.loads(call.args[0]) for call in execute_json_rpc.call_args_list]
+    assert [len(batch) for batch in batches] == (
+        [50] if cancel_after_first_batch else [50, 2]
+    )
+    assert [request["id"] for batch in batches for request in batch] == list(
+        range(attempted)
+    )
+    if cancel_after_first_batch:
+        assert (
+            sync.UpdateProgress.call_args.kwargs["line2"] == "Updating 50 of 52 movies"
+        )
+    else:
+        sync.UpdateProgress.assert_called_with(20, line2="Updated 52 movies")

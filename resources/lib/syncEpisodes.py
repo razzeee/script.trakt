@@ -76,7 +76,9 @@ class SyncEpisodes:
             traktShowsWatched, kodiShowsWatched, kodiShowsCollected, 70, 80
         )
 
-        self.__addEpisodeProgressToKodi(traktShowsProgress, kodiShowsCollected, 81, 91)
+        self.sync.syncPlaybackProgress(
+            "episode", traktShowsProgress, kodiShowsCollected, 81, 91
+        )
 
         self.__syncShowsRatings(traktShowsRated, kodiShowsCollected, 92, 95)
         self.__syncEpisodeRatings(traktEpisodesRated, kodiShowsCollected, 96, 99)
@@ -387,7 +389,7 @@ class SyncEpisodes:
             )
             for show in traktShowsAdd["shows"]:
                 logger.debug(
-                    f"[Episodes Sync] Episodes added: {self.__getShowAsString(show, short=True)}"
+                    f"[Episodes Sync] Episodes added: {utilities.formatShowEpisodes(show, short=True)}"
                 )
 
             self.sync.UpdateProgress(
@@ -461,7 +463,7 @@ class SyncEpisodes:
             )
             for show in traktShowsRemove["shows"]:
                 logger.debug(
-                    f"[Episodes Sync] Episodes removed: {self.__getShowAsString(show, short=True)}"
+                    f"[Episodes Sync] Episodes removed: {utilities.formatShowEpisodes(show, short=True)}"
                 )
 
             self.sync.UpdateProgress(
@@ -521,7 +523,7 @@ class SyncEpisodes:
             )
             for show in traktShowsUpdate["shows"]:
                 logger.debug(
-                    f"[Episodes Sync] Episodes updated: {self.__getShowAsString(show, short=True)}"
+                    f"[Episodes Sync] Episodes updated: {utilities.formatShowEpisodes(show, short=True)}"
                 )
 
             self.sync.UpdateProgress(
@@ -596,7 +598,7 @@ class SyncEpisodes:
                 )
             )
             for s in [
-                f"{self.__getShowAsString(s, short=True)}"
+                f"{utilities.formatShowEpisodes(s, short=True)}"
                 for s in kodiShowsUpdate["shows"]
             ]:
                 logger.debug(f"[Episodes Sync] Episodes updated: {s}")
@@ -646,70 +648,6 @@ class SyncEpisodes:
 
             self.sync.UpdateProgress(
                 toPercent, line2=kodiUtilities.getString(32109) % len(episodes)
-            )
-
-    def __addEpisodeProgressToKodi(
-        self, traktShows: dict, kodiShows: dict, fromPercent: int, toPercent: int
-    ) -> None:
-        if (
-            kodiUtilities.getSettingAsBool("trakt_episode_playback")
-            and traktShows
-            and not self.sync.IsCanceled()
-        ):
-            updateKodiTraktShows = copy.deepcopy(traktShows)
-            updateKodiKodiShows = copy.deepcopy(kodiShows)
-            kodiShowsUpdate = utilities.compareEpisodes(
-                updateKodiTraktShows,
-                updateKodiKodiShows,
-                kodiUtilities.getSettingAsBool("scrobble_fallback"),
-                restrict=True,
-                playback=True,
-            )
-
-            if len(kodiShowsUpdate["shows"]) == 0:
-                self.sync.UpdateProgress(
-                    toPercent,
-                    line1=kodiUtilities.getString(1441),
-                    line2=kodiUtilities.getString(32129),
-                )
-                logger.debug("[Episodes Sync] Kodi episode progress is up to date.")
-                return
-
-            logger.debug(
-                "[Episodes Sync] {:d} show(s) shows are missing progress in Kodi".format(
-                    len(kodiShowsUpdate["shows"])
-                )
-            )
-            media_type = "episode"
-            requests = []
-            for show in kodiShowsUpdate["shows"]:
-                show_summary = self.__getShowAsString(show, short=True)
-                logger.debug(
-                    f"[Episodes Sync] Playback progress candidates: {show_summary}"
-                )
-                for season in show["seasons"]:
-                    for episode in season["episodes"]:
-                        if self.sync.IsCanceled():
-                            return
-                        requests.append(
-                            self.sync.buildKodiPlaybackRequest(
-                                media_type,
-                                episode["ids"]["episodeid"],
-                                episode.get("runtime"),
-                                episode["progress"],
-                                show["ids"].get("trakt"),
-                                season_and_episode=(
-                                    season["number"],
-                                    episode["number"],
-                                ),
-                            )
-                        )
-
-            self.sync.writeKodiPlaybackProgress(
-                media_type,
-                requests,
-                fromPercent,
-                toPercent,
             )
 
     def __syncShowsRatings(
@@ -868,7 +806,7 @@ class SyncEpisodes:
                     )
                 )
                 for s in [
-                    f"{self.__getShowAsString(s, short=True)}"
+                    f"{utilities.formatShowEpisodes(s, short=True)}"
                     for s in kodiShowsUpdate["shows"]
                 ]:
                     logger.debug(f"[Episodes Sync] Episodes updated: {s}")
@@ -918,32 +856,3 @@ class SyncEpisodes:
                 self.sync.UpdateProgress(
                     toPercent, line2=kodiUtilities.getString(32175) % len(episodes)
                 )
-
-    def __getShowAsString(self, show: dict, short: bool = False) -> str:
-        p = []
-        if "seasons" in show:
-            for season in show["seasons"]:
-                s = ""
-                if short:
-                    s = ", ".join(
-                        [
-                            "S{:02d}E{:02d}".format(season["number"], i["number"])
-                            for i in season["episodes"]
-                        ]
-                    )
-                else:
-                    episodes = ", ".join(
-                        [str(i["number"]) for i in season.get("episodes", [])]
-                    )
-                    s = f"Season: {season.get('number')}, Episodes: {episodes}"
-                p.append(s)
-        else:
-            p = ["All"]
-        if "tvdb" in show["ids"]:
-            return "{} [tvdb: {}] - {}".format(
-                show["title"],
-                show["ids"]["tvdb"],
-                ", ".join(p),
-            )
-        else:
-            return "{} [tvdb: No id] - {}".format(show["title"], ", ".join(p))
