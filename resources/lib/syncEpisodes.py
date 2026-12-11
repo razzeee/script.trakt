@@ -3,6 +3,7 @@ import logging
 from typing import Any
 
 from resources.lib import kodiUtilities, utilities
+from resources.lib.traktapi import TraktSyncError
 
 logger = logging.getLogger(__name__)
 
@@ -250,6 +251,8 @@ class SyncEpisodes:
                 )
                 traktEpisodesRated = list(traktEpisodesRated.items())
 
+        except TraktSyncError:
+            raise
         except Exception:  # noqa: BLE001 - preserve the existing broad failure boundary
             logger.debug(
                 "[Episodes Sync] Invalid Trakt.tv show list, possible error getting data from Trakt, aborting Trakt.tv collection/watched/rated update."
@@ -399,27 +402,18 @@ class SyncEpisodes:
             # split episode list into chunks of 50
             chunksize = 50
             chunked_episodes = utilities.chunks(traktShowsAdd["shows"], chunksize)
-            errorcount = 0
-            x = float(len(traktShowsAdd["shows"]))
-            for i, (chunk) in enumerate(chunked_episodes, start=1):
+            total = len(traktShowsAdd["shows"])
+            added = 0
+            for chunk in chunked_episodes:
                 if self.sync.IsCanceled():
                     return
-                y = ((i / x) * (toPercent - fromPercent)) + fromPercent
+                self.sync.traktapi.addToCollection({"shows": chunk})
+                added += len(chunk)
                 self.sync.UpdateProgress(
-                    int(y),
-                    line2=kodiUtilities.getString(32069) % (min(x, i * chunksize), x),
+                    int(fromPercent + added / total * (toPercent - fromPercent)),
+                    line2=kodiUtilities.getString(32069) % (added, total),
                 )
 
-                request = {"shows": chunk}
-                logger.debug(f"[traktAddEpisodes] Shows to add {request}")
-                try:
-                    self.sync.traktapi.addToCollection(request)
-                except Exception as ex:  # noqa: BLE001 - preserve the existing broad failure boundary
-                    message = utilities.createError(ex)
-                    logging.fatal(message)
-                    errorcount += 1
-
-            logger.debug(f"[traktAddEpisodes] Finished with {errorcount:d} error(s)")
             self.sync.UpdateProgress(
                 toPercent,
                 line2=kodiUtilities.getString(32105)
@@ -471,12 +465,7 @@ class SyncEpisodes:
                 % utilities.countEpisodes(traktShowsRemove),
             )
 
-            logger.debug(f"[traktRemoveEpisodes] Shows to remove {traktShowsRemove}")
-            try:
-                self.sync.traktapi.removeFromCollection(traktShowsRemove)
-            except Exception as ex:  # noqa: BLE001 - preserve the existing broad failure boundary
-                message = utilities.createError(ex)
-                logging.fatal(message)
+            self.sync.traktapi.removeFromCollection(traktShowsRemove)
 
             self.sync.UpdateProgress(
                 toPercent,
@@ -529,28 +518,22 @@ class SyncEpisodes:
                 line1=kodiUtilities.getString(32071),
                 line2=kodiUtilities.getString(32070) % (len(traktShowsUpdate["shows"])),
             )
-            errorcount = 0
-            x = float(len(traktShowsUpdate["shows"]))
-            for i, (show) in enumerate(traktShowsUpdate["shows"], start=1):
+            total = len(traktShowsUpdate["shows"])
+            updated = 0
+            progress_message = (
+                kodiUtilities.getString(32193)
+                or "Updating watched status for %i of %i shows on Trakt"
+            )
+            for chunk in utilities.chunks(traktShowsUpdate["shows"], 50):
                 if self.sync.IsCanceled():
                     return
-                epCount = utilities.countEpisodes([show])
-                title = show["title"]
-                y = ((i / x) * (toPercent - fromPercent)) + fromPercent
+                self.sync.traktapi.addHistoryBatch({"shows": chunk})
+                updated += len(chunk)
                 self.sync.UpdateProgress(
-                    int(y), line2=title, line3=kodiUtilities.getString(32073) % epCount
+                    int(fromPercent + updated / total * (toPercent - fromPercent)),
+                    line2=progress_message % (updated, total),
                 )
 
-                s = {"shows": [show]}
-                logger.debug(f"[traktUpdateEpisodes] Shows to update {s}")
-                try:
-                    self.sync.traktapi.addToHistory(s)
-                except Exception as ex:  # noqa: BLE001 - preserve the existing broad failure boundary
-                    message = utilities.createError(ex)
-                    logging.fatal(message)
-                    errorcount += 1
-
-            logger.debug(f"[traktUpdateEpisodes] Finished with {errorcount:d} error(s)")
             self.sync.UpdateProgress(
                 toPercent,
                 line2=kodiUtilities.getString(32072) % (len(traktShowsUpdate["shows"])),

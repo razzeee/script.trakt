@@ -5,10 +5,45 @@ import xbmc
 import xbmcgui
 
 from resources.lib import syncEpisodes, syncMovies
-from resources.lib.kodiUtilities import getSettingAsBool
+from resources.lib.kodiUtilities import getSettingAsBool, getString, notification
+from resources.lib.traktapi import TraktSyncError
 
 progress = xbmcgui.DialogProgress()
 logger = logging.getLogger(__name__)
+
+SYNC_OPERATIONS = {
+    "/sync/collection/movies": "Reading the movie collection",
+    "/sync/collection/shows": "Reading the TV collection",
+    "/sync/watched/movies": "Reading movie watch history",
+    "/sync/watched/shows": "Reading episode watch history",
+    "/sync/collection": "Updating the collection",
+    "/sync/collection/remove": "Removing items from the collection",
+    "/sync/history": "Uploading watch history",
+}
+
+
+def notify_sync_failure(error: TraktSyncError) -> None:
+    title = "Trakt sync failed"
+    if error.status == 429:
+        title = "Trakt rate limit (HTTP 429)"
+    elif error.status is not None:
+        title = f"{title} (HTTP {error.status})"
+
+    operation = SYNC_OPERATIONS.get(error.path)
+    message = f"{operation} failed." if operation else "Trakt sync stopped."
+    if error.retry_after is not None:
+        minutes, seconds = divmod(error.retry_after, 60)
+        delay = f"{minutes}m {seconds:02d}s" if minutes else f"{seconds}s"
+        message += f" Try again in {delay}."
+    elif error.status == 429:
+        message += " Try again later."
+    elif operation:
+        message += " Check the Kodi log for details."
+    else:
+        message = (
+            getString(32192) or "Trakt sync stopped. Check the Kodi log for details."
+        )
+    notification(title, message, time=9000)
 
 
 class Sync:
@@ -88,26 +123,35 @@ class Sync:
     def sync(self) -> None:
         logger.debug("Starting synchronization with Trakt.tv")
 
-        if self.__syncCheck("movies"):
-            if self.library in ["all", "movies"]:
-                syncMovies.SyncMovies(self, progress)
-            else:
-                logger.debug("Movie sync is being skipped for this manual sync.")
-        else:
-            logger.debug("Movie sync is disabled, skipping.")
-
-        if self.__syncCheck("episodes"):
-            if self.library in ["all", "episodes"]:
-                if not (self.__syncCheck("movies") and self.IsCanceled()):
-                    syncEpisodes.SyncEpisodes(self, progress)
+        try:
+            if self.__syncCheck("movies"):
+                if self.library in ["all", "movies"]:
+                    syncMovies.SyncMovies(self, progress)
                 else:
-                    logger.debug(
-                        "Episode sync is being skipped because movie sync was canceled."
-                    )
+                    logger.debug("Movie sync is being skipped for this manual sync.")
             else:
-                logger.debug("Episode sync is being skipped for this manual sync.")
-        else:
-            logger.debug("Episode sync is disabled, skipping.")
+                logger.debug("Movie sync is disabled, skipping.")
+
+            if self.__syncCheck("episodes"):
+                if self.library in ["all", "episodes"]:
+                    if not (self.__syncCheck("movies") and self.IsCanceled()):
+                        syncEpisodes.SyncEpisodes(self, progress)
+                    else:
+                        logger.debug(
+                            "Episode sync is being skipped because movie sync was canceled."
+                        )
+                else:
+                    logger.debug("Episode sync is being skipped for this manual sync.")
+            else:
+                logger.debug("Episode sync is disabled, skipping.")
+        except TraktSyncError as exc:
+            logger.warning(f"[Sync] Trakt sync stopped: {exc}")
+            manual = self.show_progress and not self.run_silent
+            if manual:
+                progress.close()
+            if manual or self.show_notification:
+                notify_sync_failure(exc)
+            return
 
         logger.debug("[Sync] Finished synchronization with Trakt.tv")
 

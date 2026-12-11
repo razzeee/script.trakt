@@ -3,6 +3,7 @@ import logging
 from typing import Any
 
 from resources.lib import kodiUtilities, utilities
+from resources.lib.traktapi import TraktSyncError
 
 logger = logging.getLogger(__name__)
 
@@ -31,6 +32,8 @@ class SyncMovies:
             return
         try:
             traktMovies = self.__traktLoadMovies()
+        except TraktSyncError:
+            raise
         except Exception:  # noqa: BLE001 - preserve the existing broad failure boundary
             logger.debug(
                 "[Movies Sync] Error getting Trakt.tv movie list, aborting movie Sync."
@@ -211,13 +214,7 @@ class SyncMovies:
                 line2=kodiUtilities.getString(32063) % len(traktMoviesToAdd),
             )
 
-            moviesToAdd = {"movies": traktMoviesToAdd}
-            # logger.debug("Movies to add: %s" % moviesToAdd)
-            try:
-                self.sync.traktapi.addToCollection(moviesToAdd)
-            except Exception as ex:  # noqa: BLE001 - preserve the existing broad failure boundary
-                message = utilities.createError(ex)
-                logging.fatal(message)
+            self.sync.traktapi.addToCollection({"movies": traktMoviesToAdd})
 
             self.sync.UpdateProgress(
                 toPercent, line2=kodiUtilities.getString(32085) % len(traktMoviesToAdd)
@@ -268,12 +265,7 @@ class SyncMovies:
                 line2=kodiUtilities.getString(32076) % len(traktMoviesToRemove),
             )
 
-            moviesToRemove = {"movies": traktMoviesToRemove}
-            try:
-                self.sync.traktapi.removeFromCollection(moviesToRemove)
-            except Exception as ex:  # noqa: BLE001 - preserve the existing broad failure boundary
-                message = utilities.createError(ex)
-                logging.fatal(message)
+            self.sync.traktapi.removeFromCollection({"movies": traktMoviesToRemove})
 
             self.sync.UpdateProgress(
                 toPercent,
@@ -319,32 +311,18 @@ class SyncMovies:
                 fromPercent,
                 line2=kodiUtilities.getString(32064) % len(traktMoviesToUpdate),
             )
-            # Send request to update playcounts on Trakt.tv
-            chunksize = 200
-            chunked_movies = utilities.chunks(
-                [movie for movie in traktMoviesToUpdate], chunksize
-            )
-            errorcount = 0
-            x = float(len(traktMoviesToUpdate))
-            for i, (chunk) in enumerate(chunked_movies, start=1):
+            total = len(traktMoviesToUpdate)
+            updated = 0
+            for chunk in utilities.chunks(traktMoviesToUpdate, 200):
                 if self.sync.IsCanceled():
                     return
-                y = ((i / x) * (toPercent - fromPercent)) + fromPercent
+                self.sync.traktapi.addHistoryBatch({"movies": chunk})
+                updated += len(chunk)
                 self.sync.UpdateProgress(
-                    int(y),
-                    line2=kodiUtilities.getString(32093) % (min(x, i * chunksize), x),
+                    int(fromPercent + updated / total * (toPercent - fromPercent)),
+                    line2=kodiUtilities.getString(32093) % (updated, total),
                 )
 
-                params = {"movies": chunk}
-                # logger.debug("moviechunk: %s" % params)
-                try:
-                    self.sync.traktapi.addToHistory(params)
-                except Exception as ex:  # noqa: BLE001 - preserve the existing broad failure boundary
-                    message = utilities.createError(ex)
-                    logging.fatal(message)
-                    errorcount += 1
-
-            logger.debug(f"[Movies Sync] Movies updated: {errorcount:d} error(s)")
             self.sync.UpdateProgress(
                 toPercent,
                 line2=kodiUtilities.getString(32087) % len(traktMoviesToUpdate),

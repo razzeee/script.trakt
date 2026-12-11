@@ -6,7 +6,8 @@ import urllib.error
 import urllib.parse
 import urllib.request
 from collections.abc import Iterable
-from json import dumps, loads
+from json import JSONDecodeError, dumps, loads
+from random import uniform
 from typing import Any, Optional
 
 import xbmcaddon
@@ -33,6 +34,21 @@ __addon__ = xbmcaddon.Addon("script.trakt")
 __addonversion__ = __addon__.getAddonInfo("version")
 
 logger = logging.getLogger(__name__)
+
+
+class TraktSyncError(RuntimeError):
+    def __init__(
+        self,
+        message: str,
+        *,
+        path: str | None = None,
+        status: int | None = None,
+        retry_after: int | None = None,
+    ) -> None:
+        super().__init__(message)
+        self.path = path
+        self.status = status
+        self.retry_after = retry_after
 
 
 class TraktObject:
@@ -107,6 +123,15 @@ class TraktClient:
         self.client_secret = client_secret
         self.user_agent = user_agent
         self.proxy_url = proxy_url
+        self._write_lock = threading.Lock()
+        self._next_write = 0.0
+
+    def _wait_for_write_slot(self) -> None:
+        with self._write_lock:
+            delay = self._next_write - time.monotonic()
+            if delay > 0:
+                time.sleep(delay)
+            self._next_write = time.monotonic() + 1
 
     def request(
         self,
@@ -119,6 +144,7 @@ class TraktClient:
         include_headers: bool = False,
         include_error_code: bool = False,
         base_url: str | None = None,
+        raise_sync_error: bool = False,
     ) -> Any:
         url = self.api_url + path
         data = dumps(body).encode("utf-8") if body is not None else None
@@ -141,6 +167,8 @@ class TraktClient:
             )
 
         try:
+            if "Authorization" in headers and method in ("POST", "PUT", "DELETE"):
+                self._wait_for_write_slot()
             with opener.open(request, timeout=timeout) as response:
                 raw = response.read().decode("utf-8")
                 data = loads(raw) if raw else None
@@ -150,13 +178,20 @@ class TraktClient:
                     return data, response.headers
                 return data
         except urllib.error.HTTPError as exc:
+            retry_after = self._retry_after(exc) if exc.code == 429 else None
             if exc.code == 429 and retry:
-                retry_after = self._retry_after(exc)
-                if retry_after is not None:
+                delay = retry_after
+                if (
+                    delay is None
+                    and authorization
+                    and exc.headers.get("Retry-After") is None
+                ):
+                    delay = uniform(1, 2)
+                if delay is not None and delay <= self.max_retry_after:
                     logger.debug(
-                        f"Trakt rate limit reached: retrying {method} {path} after {retry_after} seconds"
+                        f"Trakt rate limit reached: retrying {method} {path} after {delay} seconds"
                     )
-                    time.sleep(retry_after)
+                    time.sleep(delay)
                     return self.request(
                         method,
                         path,
@@ -166,14 +201,22 @@ class TraktClient:
                         retry=False,
                         include_headers=include_headers,
                         include_error_code=include_error_code,
+                        raise_sync_error=raise_sync_error,
                     )
             if exc.code == 401 and authorization and authorization.get("refresh_token"):
                 raise
             logger.debug(f"Trakt request failed: {method} {path} -> {exc.code}")
+            if raise_sync_error:
+                raise TraktSyncError(
+                    f"{method} {path} returned HTTP {exc.code}",
+                    path=path.split("?", 1)[0],
+                    status=exc.code,
+                    retry_after=retry_after,
+                ) from exc
             if include_error_code:
                 return None, exc.code
             return None
-        except (urllib.error.URLError, TimeoutError) as exc:
+        except (urllib.error.URLError, TimeoutError, JSONDecodeError) as exc:
             logger.debug(f"Trakt request failed: {method} {path} -> {exc}")
             if include_error_code:
                 return None, None
@@ -185,7 +228,7 @@ class TraktClient:
         except (TypeError, ValueError):
             return None
 
-        if retry_after < 0 or retry_after > self.max_retry_after:
+        if retry_after < 0:
             return None
         return retry_after
 
@@ -312,6 +355,7 @@ class traktAPI:
         timeout: int = 30,
         include_headers: bool = False,
         retry: bool = True,
+        raise_sync_error: bool = False,
     ) -> Any:
         if not self.client:
             return None
@@ -325,6 +369,7 @@ class traktAPI:
                 timeout=timeout,
                 retry=retry,
                 include_headers=include_headers,
+                raise_sync_error=raise_sync_error,
             )
         except urllib.error.HTTPError as exc:
             if (
@@ -358,8 +403,15 @@ class traktAPI:
                         timeout=timeout,
                         retry=False,
                         include_headers=include_headers,
+                        raise_sync_error=raise_sync_error,
                     )
             logger.debug(f"Trakt request failed: {method} {path} -> {exc.code}")
+            if raise_sync_error:
+                raise TraktSyncError(
+                    f"{method} {path} returned HTTP {exc.code}",
+                    path=path.split("?", 1)[0],
+                    status=exc.code,
+                ) from exc
             return None
 
     def _get(
@@ -369,6 +421,7 @@ class traktAPI:
         timeout: int = 30,
         include_headers: bool = False,
         retry: bool = True,
+        raise_sync_error: bool = False,
     ) -> Any:
         return self._request(
             "GET",
@@ -377,6 +430,7 @@ class traktAPI:
             timeout=timeout,
             include_headers=include_headers,
             retry=retry,
+            raise_sync_error=raise_sync_error,
         )
 
     def _post(
@@ -403,8 +457,11 @@ class traktAPI:
         timeout: int = 90,
         limit: int = 100,
         params: dict | None = None,
+        require_complete: bool = False,
     ) -> list:
         if not self.client:
+            if require_complete:
+                raise TraktSyncError(f"Could not read {path} from Trakt", path=path)
             return []
 
         results = []
@@ -420,11 +477,20 @@ class traktAPI:
                 authorized=authorized,
                 timeout=timeout,
                 include_headers=True,
+                raise_sync_error=require_complete,
             )
             if not response:
+                if require_complete:
+                    raise TraktSyncError(
+                        f"Could not read page {page} of {path} from Trakt", path=path
+                    )
                 break
 
             data, headers = response
+            if require_complete and not isinstance(data, list):
+                raise TraktSyncError(
+                    f"Invalid page {page} of {path} from Trakt", path=path
+                )
             if data:
                 if isinstance(data, list):
                     results.extend(data)
@@ -432,8 +498,19 @@ class traktAPI:
                     results.append(data)
 
             try:
-                page_count = int(headers.get("X-Pagination-Page-Count", page_count))
+                reported_page_count = int(
+                    headers.get("X-Pagination-Page-Count", page_count)
+                )
+                if require_complete and reported_page_count < page_count and page > 1:
+                    raise TraktSyncError(
+                        f"Pagination changed while reading {path} from Trakt", path=path
+                    )
+                page_count = reported_page_count
             except (TypeError, ValueError):
+                if require_complete:
+                    raise TraktSyncError(
+                        f"Invalid pagination for {path} from Trakt", path=path
+                    ) from None
                 page_count = page
             page += 1
 
@@ -616,14 +693,17 @@ class traktAPI:
 
     def getShowsCollected(self, shows: dict) -> dict:
         for item in self._get_all_pages(
-            "/sync/collection/shows", authorized=True, timeout=90
+            "/sync/collection/shows", authorized=True, timeout=90, require_complete=True
         ):
             self._merge_show(shows, item, ("collected_at",))
         return shows
 
     def getMoviesCollected(self, movies: dict) -> dict:
         for item in self._get_all_pages(
-            "/sync/collection/movies", authorized=True, timeout=90
+            "/sync/collection/movies",
+            authorized=True,
+            timeout=90,
+            require_complete=True,
         ):
             self._merge_object(movies, item, "movie", ("collected_at",))
         return movies
@@ -637,6 +717,7 @@ class traktAPI:
             authorized=True,
             timeout=90,
             params={"extended": "progress"},
+            require_complete=True,
         ):
             self._merge_show(
                 shows, item, ("plays", "last_watched_at", "last_updated_at", "reset_at")
@@ -645,7 +726,7 @@ class traktAPI:
 
     def getMoviesWatched(self, movies: dict) -> dict:
         for item in self._get_all_pages(
-            "/sync/watched/movies", authorized=True, timeout=90
+            "/sync/watched/movies", authorized=True, timeout=90, require_complete=True
         ):
             self._merge_object(
                 movies, item, "movie", ("plays", "last_watched_at", "last_updated_at")
@@ -667,11 +748,21 @@ class traktAPI:
             self._merge_object(movies, item, "movie", ("rated_at", "rating"))
         return movies
 
-    def addToCollection(self, mediaObject: dict) -> dict | None:
-        return self._post("/sync/collection", mediaObject)
+    def _sync_write(self, path: str, media: dict) -> None:
+        result = self._request(
+            "POST", path, body=media, authorized=True, raise_sync_error=True
+        )
+        if not isinstance(result, dict):
+            raise TraktSyncError(f"Could not complete {path} on Trakt", path=path)
 
-    def removeFromCollection(self, mediaObject: dict) -> dict | None:
-        return self._post("/sync/collection/remove", mediaObject)
+    def addToCollection(self, mediaObject: dict) -> None:
+        self._sync_write("/sync/collection", mediaObject)
+
+    def removeFromCollection(self, mediaObject: dict) -> None:
+        self._sync_write("/sync/collection/remove", mediaObject)
+
+    def addHistoryBatch(self, media: dict) -> None:
+        self._sync_write("/sync/history", media)
 
     def addToHistory(self, mediaObject: dict) -> dict | None:
         # don't retry this call; it may cause multiple watches
