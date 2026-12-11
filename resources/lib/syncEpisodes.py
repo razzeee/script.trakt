@@ -680,74 +680,36 @@ class SyncEpisodes:
                     len(kodiShowsUpdate["shows"])
                 )
             )
-            for s in [
-                f"{self.__getShowAsString(s, short=True)}"
-                for s in kodiShowsUpdate["shows"]
-            ]:
-                logger.debug(f"[Episodes Sync] Episodes updated: {s}")
-
-            episodes = []
+            media_type = "episode"
+            requests = []
             for show in kodiShowsUpdate["shows"]:
+                show_summary = self.__getShowAsString(show, short=True)
+                logger.debug(
+                    f"[Episodes Sync] Playback progress candidates: {show_summary}"
+                )
                 for season in show["seasons"]:
                     for episode in season["episodes"]:
-                        # If library item doesn't have a runtime set get it from
-                        # Trakt to avoid later using 0 in runtime * progress_pct.
-                        if not episode["runtime"]:
-                            episode["runtime"] = (
-                                self.sync.traktapi.getEpisodeSummary(
-                                    show["ids"]["trakt"],
+                        if self.sync.IsCanceled():
+                            return
+                        requests.append(
+                            self.sync.buildKodiPlaybackRequest(
+                                media_type,
+                                episode["ids"]["episodeid"],
+                                episode.get("runtime"),
+                                episode["progress"],
+                                show["ids"].get("trakt"),
+                                season_and_episode=(
                                     season["number"],
                                     episode["number"],
-                                    extended="full",
-                                ).runtime
-                                * 60
+                                ),
                             )
-                        episodes.append(
-                            {
-                                "episodeid": episode["ids"]["episodeid"],
-                                "progress": episode["progress"],
-                                "runtime": episode["runtime"],
-                            }
                         )
 
-            # need to calculate the progress in int from progress in percent from Trakt
-            # split episode list into chunks of 50
-            chunksize = 50
-            chunked_episodes = utilities.chunks(
-                [
-                    {
-                        "jsonrpc": "2.0",
-                        "id": i,
-                        "method": "VideoLibrary.SetEpisodeDetails",
-                        "params": {
-                            "episodeid": episodes[i]["episodeid"],
-                            "resume": {
-                                "position": episodes[i]["runtime"]
-                                / 100.0
-                                * episodes[i]["progress"],
-                                "total": episodes[i]["runtime"],
-                            },
-                        },
-                    }
-                    for i in range(len(episodes))
-                    if episodes[i]["runtime"] > 0
-                ],
-                chunksize,
-            )
-            x = float(len(episodes))
-            for i, (chunk) in enumerate(chunked_episodes, start=1):
-                if self.sync.IsCanceled():
-                    return
-                y = ((i / x) * (toPercent - fromPercent)) + fromPercent
-                self.sync.UpdateProgress(
-                    int(y),
-                    line2=kodiUtilities.getString(32130) % (min(x, i * chunksize), x),
-                )
-
-                kodiUtilities.kodiJsonRequest(chunk)
-
-            self.sync.UpdateProgress(
-                toPercent, line2=kodiUtilities.getString(32131) % len(episodes)
+            self.sync.writeKodiPlaybackProgress(
+                media_type,
+                requests,
+                fromPercent,
+                toPercent,
             )
 
     def __syncShowsRatings(
@@ -971,9 +933,9 @@ class SyncEpisodes:
                     )
                 else:
                     episodes = ", ".join(
-                        [str(i) for i in show["shows"]["seasons"][season]]
+                        [str(i["number"]) for i in season.get("episodes", [])]
                     )
-                    s = f"Season: {season:d}, Episodes: {episodes:s}"
+                    s = f"Season: {season.get('number')}, Episodes: {episodes}"
                 p.append(s)
         else:
             p = ["All"]

@@ -1,20 +1,5 @@
-import sys
 import urllib.error
 from unittest import mock
-
-
-class WindowXMLDialog:
-    pass
-
-
-xbmc_mock = mock.Mock()
-sys.modules["xbmc"] = xbmc_mock
-xbmcgui_mock = mock.Mock()
-xbmcgui_mock.WindowXMLDialog = WindowXMLDialog
-sys.modules["xbmcgui"] = xbmcgui_mock
-xbmcaddon_mock = mock.Mock()
-xbmcaddon_mock.Addon.return_value.getAddonInfo.return_value = "3.8.2"
-sys.modules["xbmcaddon"] = xbmcaddon_mock
 
 from resources.lib import utilities
 from resources.lib.traktapi import TraktClient, TraktObject, TraktSeason, traktAPI

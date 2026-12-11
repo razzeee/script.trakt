@@ -1,6 +1,7 @@
 """Module used to launch rating dialogues and send ratings to Trakt"""
 
 import logging
+from collections.abc import Sequence
 from typing import Any, ClassVar
 
 import xbmcaddon
@@ -21,8 +22,8 @@ def ratingCheck(
     if not kodiUtilities.getSettingAsBool(f"rate_{media_type}"):
         logger.debug(f"'{media_type}' is configured to not be rated.")
         return
-    if items_to_rate is None:
-        logger.debug("Summary information is empty, aborting.")
+    if items_to_rate is None or total_time <= 0:
+        logger.debug("Cannot check ratings without media data and playback duration.")
         return
     watched = (watched_time / total_time) * 100
     if watched >= kodiUtilities.getSettingAsFloat("rate_min_view_time"):
@@ -39,18 +40,27 @@ def ratingCheck(
 
 def rateMedia(
     media_type: str,
-    itemsToRate: list[dict],
+    itemsToRate: Sequence[dict | None],
     unrate: bool = False,
     rating: int | str | None = None,
 ) -> None:
     """Launches the rating dialog"""
+    if not utilities.isValidMediaType(media_type):
+        logger.debug("Not a valid media type")
+        return
     for summary_info in itemsToRate:
-        if not utilities.isValidMediaType(media_type):
-            logger.debug("Not a valid media type")
-            return
-        elif "user" not in summary_info:
+        user = summary_info.get("user") if summary_info else None
+        if not isinstance(user, dict) or "ratings" not in user:
             logger.debug("No user data")
-            return
+            continue
+        ratings = user["ratings"]
+        if ratings is None or ratings == {}:
+            current_rating = 0
+        elif isinstance(ratings, dict) and type(ratings.get("rating")) is int:
+            current_rating = ratings["rating"]
+        else:
+            logger.debug("Incomplete rating data")
+            continue
 
         s = utilities.getFormattedItemName(media_type, summary_info)
 
@@ -59,7 +69,7 @@ def rateMedia(
         if unrate:
             rating = None
 
-            if summary_info["user"]["ratings"]["rating"] > 0:
+            if current_rating > 0:
                 rating = 0
 
             if rating is not None:
@@ -72,14 +82,14 @@ def rateMedia(
 
         rerate = kodiUtilities.getSettingAsBool("rate_rerate")
         if rating is not None:
-            if summary_info["user"]["ratings"]["rating"] == 0:
+            if current_rating == 0:
                 logger.debug(
                     f"Rating for '{s:s}' is being set to '{rating:d}' manually."
                 )
                 __rateOnTrakt(rating, media_type, summary_info)
             else:
                 if rerate:
-                    if summary_info["user"]["ratings"]["rating"] != rating:
+                    if current_rating != rating:
                         logger.debug(
                             f"Rating for '{s:s}' is being set to '{rating:d}' manually."
                         )
@@ -92,14 +102,11 @@ def rateMedia(
                     logger.debug(f"'{s}' is already rated.")
             return
 
-        if (
-            summary_info["user"]["ratings"]
-            and summary_info["user"]["ratings"]["rating"]
-        ):
+        if current_rating:
             if not rerate:
                 logger.debug(f"'{s}' has already been rated.")
                 kodiUtilities.notification(kodiUtilities.getString(32041), s)
-                return
+                continue
             else:
                 logger.debug(f"'{s}' is being re-rated.")
 
@@ -114,11 +121,7 @@ def rateMedia(
         gui.doModal()
         if gui.rating:
             rating = gui.rating
-            if rerate and (
-                summary_info["user"]["ratings"]
-                and summary_info["user"]["ratings"]["rating"] > 0
-                and rating == summary_info["user"]["ratings"]["rating"]
-            ):
+            if rerate and current_rating > 0 and rating == current_rating:
                 rating = 0
 
             if rating == 0 or rating == "unrate":
