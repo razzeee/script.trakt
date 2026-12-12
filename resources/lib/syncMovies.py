@@ -3,7 +3,6 @@ import logging
 from typing import Any
 
 from resources.lib import kodiUtilities, utilities
-from resources.lib.traktapi import TraktSyncError
 
 logger = logging.getLogger(__name__)
 
@@ -30,17 +29,7 @@ class SyncMovies:
             if sync.show_progress and not sync.run_silent:
                 progress.close()
             return
-        try:
-            traktMovies = self.__traktLoadMovies()
-        except TraktSyncError:
-            raise
-        except Exception:  # noqa: BLE001 - preserve the existing broad failure boundary
-            logger.debug(
-                "[Movies Sync] Error getting Trakt.tv movie list, aborting movie Sync."
-            )
-            if sync.show_progress and not sync.run_silent:
-                progress.close()
-            return
+        traktMovies = self.__traktLoadMovies()
 
         traktMoviesProgress = self.__traktLoadMoviesPlaybackProgress(25, 36)
 
@@ -124,7 +113,9 @@ class SyncMovies:
         traktMovies = self.sync.traktapi.getMoviesWatched(traktMovies)
 
         if kodiUtilities.getSettingAsBool("trakt_sync_ratings"):
-            traktMovies = self.sync.traktapi.getMoviesRated(traktMovies)
+            traktMovies = self.sync.traktapi.getMoviesRated(
+                traktMovies, require_complete=True
+            )
 
         traktMovies = list(traktMovies.items())
 
@@ -147,13 +138,7 @@ class SyncMovies:
             self.sync.UpdateProgress(fromPercent, line2=kodiUtilities.getString(32122))
 
             logger.debug("[Movies Sync] Getting playback progress from Trakt.tv")
-            try:
-                traktProgressMovies = self.sync.traktapi.getMoviePlaybackProgress()
-            except Exception:  # noqa: BLE001 - preserve the existing broad failure boundary
-                logger.debug(
-                    "[Movies Sync] Invalid Trakt.tv playback progress list, possible error getting data from Trakt, aborting Trakt.tv playback update."
-                )
-                return False
+            traktProgressMovies = self.sync.traktapi.getMoviePlaybackProgress()
 
             x = float(len(traktProgressMovies))
             moviesProgress = {"movies": []}
@@ -311,17 +296,15 @@ class SyncMovies:
                 fromPercent,
                 line2=kodiUtilities.getString(32064) % len(traktMoviesToUpdate),
             )
-            total = len(traktMoviesToUpdate)
-            updated = 0
-            for chunk in utilities.chunks(traktMoviesToUpdate, 200):
-                if self.sync.IsCanceled():
-                    return
-                self.sync.traktapi.addHistoryBatch({"movies": chunk})
-                updated += len(chunk)
-                self.sync.UpdateProgress(
-                    int(fromPercent + updated / total * (toPercent - fromPercent)),
-                    line2=kodiUtilities.getString(32093) % (updated, total),
-                )
+            if not self.sync.upload_batches(
+                self.sync.traktapi.addHistoryBatch,
+                "movies",
+                traktMoviesToUpdate,
+                fromPercent,
+                toPercent,
+                32093,
+            ):
+                return
 
             self.sync.UpdateProgress(
                 toPercent,
@@ -443,15 +426,10 @@ class SyncMovies:
                 line1="",
                 line2=kodiUtilities.getString(32126) % len(kodiMoviesToUpdate),
             )
-            # If library item doesn't have a runtime set get it from
-            # Trakt to avoid later using 0 in runtime * progress_pct.
             for movie in kodiMoviesToUpdate:
                 if not movie["runtime"]:
-                    movie["runtime"] = (
-                        self.sync.traktapi.getMovieSummary(
-                            movie["ids"]["trakt"], extended="full"
-                        ).runtime
-                        * 60
+                    movie["runtime"] = self.sync.traktapi.getRuntimeSeconds(
+                        movie["ids"]["trakt"]
                     )
             # need to calculate the progress in int from progress in percent from Trakt
             # split movie list into chunks of 50
@@ -532,7 +510,7 @@ class SyncMovies:
 
                 moviesRatings = {"movies": traktMoviesToUpdate}
 
-                self.sync.traktapi.addRating(moviesRatings)
+                self.sync.traktapi.addRatingBatch(moviesRatings)
 
             kodiMoviesToUpdate = utilities.compareMovies(
                 updateKodiTraktMovies,

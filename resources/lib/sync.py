@@ -1,49 +1,44 @@
 import logging
+from collections.abc import Callable
 from typing import Any
 
 import xbmc
 import xbmcgui
 
-from resources.lib import syncEpisodes, syncMovies
+from resources.lib import syncEpisodes, syncMovies, utilities
 from resources.lib.kodiUtilities import getSettingAsBool, getString, notification
-from resources.lib.traktapi import TraktSyncError
+from resources.lib.traktapi import SYNC_MESSAGES, TraktSyncError
 
 progress = xbmcgui.DialogProgress()
 logger = logging.getLogger(__name__)
 
-SYNC_OPERATIONS = {
-    "/sync/collection/movies": "Reading the movie collection",
-    "/sync/collection/shows": "Reading the TV collection",
-    "/sync/watched/movies": "Reading movie watch history",
-    "/sync/watched/shows": "Reading episode watch history",
-    "/sync/collection": "Updating the collection",
-    "/sync/collection/remove": "Removing items from the collection",
-    "/sync/history": "Uploading watch history",
-}
+BATCH_SIZES = {"shows": 50, "movies": 200}
 
 
 def notify_sync_failure(error: TraktSyncError) -> None:
-    title = "Trakt sync failed"
+    title = getString(32209)
     if error.status == 429:
-        title = "Trakt rate limit (HTTP 429)"
+        title = getString(32210)
     elif error.status is not None:
-        title = f"{title} (HTTP {error.status})"
+        title = getString(32211) % error.status
 
-    operation = SYNC_OPERATIONS.get(error.path)
-    message = f"{operation} failed." if operation else "Trakt sync stopped."
+    path = error.path or ""
+    operation = SYNC_MESSAGES.get(path)
+    if path.startswith(("/movies/", "/shows/")):
+        operation = 32219
+    message = getString(operation or 32212)
     if error.retry_after is not None:
         minutes, seconds = divmod(error.retry_after, 60)
-        delay = f"{minutes}m {seconds:02d}s" if minutes else f"{seconds}s"
-        message += f" Try again in {delay}."
-    elif error.status == 429:
-        message += " Try again later."
-    elif operation:
-        message += " Check the Kodi log for details."
-    else:
-        message = (
-            getString(32192) or "Trakt sync stopped. Check the Kodi log for details."
+        guidance = (
+            getString(32213) % (minutes, seconds)
+            if minutes
+            else getString(32214) % seconds
         )
-    notification(title, message, time=9000)
+    elif error.status == 429:
+        guidance = getString(32215)
+    else:
+        guidance = getString(32216)
+    notification(title, f"{message} {guidance}", time=9000)
 
 
 class Sync:
@@ -154,6 +149,29 @@ class Sync:
             return
 
         logger.debug("[Sync] Finished synchronization with Trakt.tv")
+
+    def upload_batches(
+        self,
+        write: Callable[[dict], None],
+        media_type: str,
+        items: list,
+        start: int,
+        end: int,
+        message_id: int,
+    ) -> bool:
+        total = len(items)
+        sent = 0
+        message = getString(message_id)
+        for batch in utilities.chunks(items, BATCH_SIZES[media_type]):
+            if self.IsCanceled():
+                return False
+            write({media_type: batch})
+            sent += len(batch)
+            self.UpdateProgress(
+                int(start + sent / total * (end - start)),
+                line2=message % (sent, total),
+            )
+        return True
 
     def IsCanceled(self) -> bool:
         if self.show_progress and not self.run_silent and progress.iscanceled():

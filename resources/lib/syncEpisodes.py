@@ -3,7 +3,6 @@ import logging
 from typing import Any
 
 from resources.lib import kodiUtilities, utilities
-from resources.lib.traktapi import TraktSyncError
 
 logger = logging.getLogger(__name__)
 
@@ -46,20 +45,6 @@ class SyncEpisodes:
             traktShowsRated,
             traktEpisodesRated,
         ) = self.__traktLoadShows()
-        if not traktShowsCollected:
-            logger.debug(
-                "[Episodes Sync] Error getting Trakt.tv collected show list, aborting tv show sync."
-            )
-            if self.sync.show_progress and not self.sync.run_silent:
-                progress.close()
-            return
-        if not traktShowsWatched:
-            logger.debug(
-                "[Episodes Sync] Error getting Trakt.tv watched show list, aborting tv show sync."
-            )
-            if self.sync.show_progress and not self.sync.run_silent:
-                progress.close()
-            return
 
         traktShowsProgress = self.__traktLoadShowsPlaybackProgress(25, 36)
 
@@ -217,7 +202,7 @@ class SyncEpisodes:
 
     def __traktLoadShows(
         self,
-    ) -> tuple[dict | bool, dict | bool, dict | bool, dict | bool]:
+    ) -> tuple[dict, dict, dict, dict]:
         self.sync.UpdateProgress(
             10,
             line1=kodiUtilities.getString(32099),
@@ -227,37 +212,18 @@ class SyncEpisodes:
         logger.debug(
             "[Episodes Sync] Getting episode collection/watched/rated from Trakt.tv"
         )
-        try:
-            traktShowsCollected = {}
-            traktShowsCollected = self.sync.traktapi.getShowsCollected(
-                traktShowsCollected
+        api = self.sync.traktapi
+        traktShowsCollected = list(api.getShowsCollected({}).items())
+        self.sync.UpdateProgress(12, line2=kodiUtilities.getString(32101))
+        traktShowsWatched = list(api.getShowsWatched({}).items())
+
+        traktShowsRated = []
+        traktEpisodesRated = []
+        if kodiUtilities.getSettingAsBool("trakt_sync_ratings"):
+            traktShowsRated = list(api.getShowsRated({}, require_complete=True).items())
+            traktEpisodesRated = list(
+                api.getEpisodesRated({}, require_complete=True).items()
             )
-            traktShowsCollected = list(traktShowsCollected.items())
-
-            self.sync.UpdateProgress(12, line2=kodiUtilities.getString(32101))
-            traktShowsWatched = {}
-            traktShowsWatched = self.sync.traktapi.getShowsWatched(traktShowsWatched)
-            traktShowsWatched = list(traktShowsWatched.items())
-
-            traktShowsRated = {}
-            traktEpisodesRated = {}
-
-            if kodiUtilities.getSettingAsBool("trakt_sync_ratings"):
-                traktShowsRated = self.sync.traktapi.getShowsRated(traktShowsRated)
-                traktShowsRated = list(traktShowsRated.items())
-
-                traktEpisodesRated = self.sync.traktapi.getEpisodesRated(
-                    traktEpisodesRated
-                )
-                traktEpisodesRated = list(traktEpisodesRated.items())
-
-        except TraktSyncError:
-            raise
-        except Exception:  # noqa: BLE001 - preserve the existing broad failure boundary
-            logger.debug(
-                "[Episodes Sync] Invalid Trakt.tv show list, possible error getting data from Trakt, aborting Trakt.tv collection/watched/rated update."
-            )
-            return False, False, False, False
 
         x = float(len(traktShowsCollected))
         showsCollected = {"shows": []}
@@ -329,13 +295,7 @@ class SyncEpisodes:
             )
 
             logger.debug("[Playback Sync] Getting playback progress from Trakt.tv")
-            try:
-                traktProgressShows = self.sync.traktapi.getEpisodePlaybackProgress()
-            except Exception as ex:  # noqa: BLE001 - preserve the existing broad failure boundary
-                logger.debug(
-                    f"[Playback Sync] Invalid Trakt.tv progress list, possible error getting data from Trakt, aborting Trakt.tv playback update. Error: {ex}"
-                )
-                return False
+            traktProgressShows = self.sync.traktapi.getEpisodePlaybackProgress()
 
             x = float(len(traktProgressShows))
             showsProgress = {"shows": []}
@@ -399,20 +359,15 @@ class SyncEpisodes:
                 line2=kodiUtilities.getString(32067) % (len(traktShowsAdd["shows"])),
             )
 
-            # split episode list into chunks of 50
-            chunksize = 50
-            chunked_episodes = utilities.chunks(traktShowsAdd["shows"], chunksize)
-            total = len(traktShowsAdd["shows"])
-            added = 0
-            for chunk in chunked_episodes:
-                if self.sync.IsCanceled():
-                    return
-                self.sync.traktapi.addToCollection({"shows": chunk})
-                added += len(chunk)
-                self.sync.UpdateProgress(
-                    int(fromPercent + added / total * (toPercent - fromPercent)),
-                    line2=kodiUtilities.getString(32069) % (added, total),
-                )
+            if not self.sync.upload_batches(
+                self.sync.traktapi.addToCollection,
+                "shows",
+                traktShowsAdd["shows"],
+                fromPercent,
+                toPercent,
+                32069,
+            ):
+                return
 
             self.sync.UpdateProgress(
                 toPercent,
@@ -518,21 +473,15 @@ class SyncEpisodes:
                 line1=kodiUtilities.getString(32071),
                 line2=kodiUtilities.getString(32070) % (len(traktShowsUpdate["shows"])),
             )
-            total = len(traktShowsUpdate["shows"])
-            updated = 0
-            progress_message = (
-                kodiUtilities.getString(32193)
-                or "Updating watched status for %i of %i shows on Trakt"
-            )
-            for chunk in utilities.chunks(traktShowsUpdate["shows"], 50):
-                if self.sync.IsCanceled():
-                    return
-                self.sync.traktapi.addHistoryBatch({"shows": chunk})
-                updated += len(chunk)
-                self.sync.UpdateProgress(
-                    int(fromPercent + updated / total * (toPercent - fromPercent)),
-                    line2=progress_message % (updated, total),
-                )
+            if not self.sync.upload_batches(
+                self.sync.traktapi.addHistoryBatch,
+                "shows",
+                traktShowsUpdate["shows"],
+                fromPercent,
+                toPercent,
+                32193,
+            ):
+                return
 
             self.sync.UpdateProgress(
                 toPercent,
@@ -673,17 +622,10 @@ class SyncEpisodes:
             for show in kodiShowsUpdate["shows"]:
                 for season in show["seasons"]:
                     for episode in season["episodes"]:
-                        # If library item doesn't have a runtime set get it from
-                        # Trakt to avoid later using 0 in runtime * progress_pct.
                         if not episode["runtime"]:
-                            episode["runtime"] = (
-                                self.sync.traktapi.getEpisodeSummary(
-                                    show["ids"]["trakt"],
-                                    season["number"],
-                                    episode["number"],
-                                    extended="full",
-                                ).runtime
-                                * 60
+                            episode["runtime"] = self.sync.traktapi.getRuntimeSeconds(
+                                show["ids"]["trakt"],
+                                (season["number"], episode["number"]),
                             )
                         episodes.append(
                             {
@@ -769,7 +711,7 @@ class SyncEpisodes:
                     % len(traktShowsToUpdate["shows"]),
                 )
 
-                self.sync.traktapi.addRating(traktShowsToUpdate)
+                self.sync.traktapi.addRatingBatch(traktShowsToUpdate)
 
             # needs to be restricted, because we can't add a rating to an episode which is not in our Kodi collection
             kodiShowsUpdate = utilities.compareShows(
@@ -868,7 +810,7 @@ class SyncEpisodes:
                     line2=kodiUtilities.getString(32182)
                     % len(traktShowsToUpdate["shows"]),
                 )
-                self.sync.traktapi.addRating(traktShowsToUpdate)
+                self.sync.traktapi.addRatingBatch(traktShowsToUpdate)
 
             kodiShowsUpdate = utilities.compareEpisodes(
                 updateKodiTraktShows,

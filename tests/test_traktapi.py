@@ -49,8 +49,9 @@ def episode_sync(monkeypatch):
         "__addon__",
         SimpleNamespace(
             getSetting=lambda key: settings.get(key, ""),
+            setSetting=lambda key, value: settings.update({key: value}),
             getLocalizedString=lambda key: (
-                "" if key in (32192, 32193) else localized[str(key)]
+                "Playback" if key == 1485 else localized[str(key)]
             ),
         ),
     )
@@ -115,11 +116,16 @@ def trakt_server(monkeypatch):
         clock += seconds
 
     monkeypatch.setattr(
-        traktapi, "time", SimpleNamespace(monotonic=lambda: clock, sleep=sleep)
+        traktapi,
+        "time",
+        SimpleNamespace(monotonic=lambda: clock, time=lambda: clock, sleep=sleep),
     )
 
     requests = []
-    responses = {}
+    responses = {
+        "/sync/collection/shows?page=1&limit=100": [(200, {}, [])],
+        "/sync/watched/shows?page=1&limit=100&extended=progress": [(200, {}, [])],
+    }
 
     class Handler(BaseHTTPRequestHandler):
         def respond(self):
@@ -132,7 +138,9 @@ def trakt_server(monkeypatch):
             for key, value in headers.items():
                 self.send_header(key, value)
             self.end_headers()
-            self.wfile.write(json.dumps(data).encode())
+            self.wfile.write(
+                data if isinstance(data, bytes) else json.dumps(data).encode()
+            )
 
         do_GET = respond
         do_POST = respond
@@ -156,41 +164,251 @@ def trakt_server(monkeypatch):
             thread.join()
 
 
+def test_playback_failure_stops_sync_before_writes(episode_sync, trakt_server):
+    settings, notifications = episode_sync
+    settings["trakt_episode_playback"] = "true"
+    api, requests, responses = trakt_server
+    responses["/sync/playback/episodes?page=1&limit=100"] = [
+        (429, {"Retry-After": "120"}, {})
+    ]
+
+    Sync(api=api, library="episodes").sync()
+
+    assert [path for _, path, _, _ in requests] == list(responses)
+    assert notifications[-1] == (
+        "Trakt rate limit (HTTP 429)",
+        "Reading playback progress failed. Try again in 2m 00s.",
+    )
+
+
+@pytest.mark.parametrize(
+    ("response", "title", "guidance"),
+    [
+        (
+            (200, {}, b"{"),
+            "Trakt sync failed (HTTP 200)",
+            "Check the Kodi log for details.",
+        ),
+        (
+            (200, {}, {"access_token": [1], "refresh_token": "next"}),
+            "Trakt sync failed (HTTP 200)",
+            "Check the Kodi log for details.",
+        ),
+        (
+            (200, {}, {"access_token": "bad\ntoken", "refresh_token": "next"}),
+            "Trakt sync failed (HTTP 200)",
+            "Check the Kodi log for details.",
+        ),
+        (
+            (503, {"Retry-After": "Thu, 01 Jan 1970 00:00:15 GMT"}, {}),
+            "Trakt sync failed (HTTP 503)",
+            "Try again in 15s.",
+        ),
+    ],
+)
+def test_failed_token_refresh_reports_sync_error(
+    episode_sync, trakt_server, response, title, guidance
+):
+    _, notifications = episode_sync
+    api, requests, responses = trakt_server
+    api.authorization["refresh_token"] = "refresh"
+    responses.update(
+        {
+            "/sync/collection/shows?page=1&limit=100": [(401, {}, {})],
+            "/oauth/token": [response],
+        }
+    )
+
+    Sync(api=api, library="episodes").sync()
+
+    assert api.authorization == {"access_token": "example", "refresh_token": "refresh"}
+    assert [path for _, path, _, _ in requests] == [
+        "/sync/collection/shows?page=1&limit=100",
+        "/oauth/token",
+    ]
+    assert notifications[-1] == (
+        title,
+        f"Refreshing Trakt authorization failed. {guidance}",
+    )
+
+
+@pytest.mark.parametrize(
+    "data",
+    [
+        b"[{",
+        [None],
+        [{}],
+        [{"rating": 2, "show": {"title": "Show", "year": 2025, "ids": {"trakt": [1]}}}],
+        [{"rating": 2, "show": {"ids": {"trakt": 1, "tvdb": 42}}}],
+        [
+            {
+                "rating": 2,
+                "show": {"title": "Show", "year": 2025, "ids": {"tvdb": 42}},
+                "seasons": [None],
+            }
+        ],
+    ],
+)
+def test_invalid_rating_page_stops_sync_before_writes(episode_sync, trakt_server, data):
+    settings, notifications = episode_sync
+    settings["trakt_sync_ratings"] = "true"
+    api, requests, responses = trakt_server
+    responses.update(
+        {
+            "/sync/ratings/shows/1?page=1&limit=100": [(200, {}, [])],
+            "/sync/ratings/shows/2?page=1&limit=100": [(200, {}, data)],
+        }
+    )
+
+    Sync(api=api, library="episodes").sync()
+
+    assert [path for _, path, _, _ in requests] == list(responses)
+    assert notifications[-1] == (
+        "Trakt sync failed (HTTP 200)",
+        "Reading ratings failed. Check the Kodi log for details.",
+    )
+
+
+@pytest.mark.parametrize(
+    ("field", "extra"),
+    [
+        ("episode", {"plays": None}),
+        ("episode", {"seasons": [None]}),
+        ("show", {"seasons": [{"number": 1, "episodes": [{"number": 2}]}]}),
+    ],
+)
+def test_invalid_episode_rating_stops_sync(
+    episode_sync, trakt_server, watched_show, field, extra
+):
+    settings, notifications = episode_sync
+    settings["trakt_sync_ratings"] = "true"
+    api, requests, responses = trakt_server
+    for rating in range(1, 11):
+        responses[f"/sync/ratings/shows/{rating}?page=1&limit=100"] = [(200, {}, [])]
+    item = {
+        "show": watched_show["show"],
+        "rating": 1,
+        "episode": {"season": 1, "number": 1},
+    }
+    item[field].update(extra)
+    responses["/sync/ratings/episodes/1?page=1&limit=100"] = [(200, {}, [item])]
+
+    Sync(api=api, library="episodes").sync()
+
+    assert [path for _, path, _, _ in requests] == list(responses)
+    assert notifications[-1] == (
+        "Trakt sync failed (HTTP 200)",
+        "Reading ratings failed. Check the Kodi log for details.",
+    )
+
+
+@pytest.mark.parametrize(
+    ("history", "title"),
+    [
+        ([(401, {}, {})] * 2, "Trakt sync failed (HTTP 401)"),
+        ([(201, {"Content-Length": "50"}, {})], "Trakt sync failed (HTTP 201)"),
+        ([(201, {}, {"added": {}, "not_found": {}})], "Trakt sync failed (HTTP 201)"),
+        (
+            [(201, {}, {"added": {"episodes": 49}, "not_found": {}})],
+            "Trakt sync failed (HTTP 201)",
+        ),
+        ([(201, {}, {"added": {"episodes": 50}})], "Trakt sync failed (HTTP 201)"),
+        (
+            [
+                (
+                    201,
+                    {},
+                    {
+                        "added": {"episodes": 49},
+                        "not_found": {"shows": [{"ids": {"tvdb": 1}}]},
+                    },
+                )
+            ],
+            "Trakt sync failed (HTTP 201)",
+        ),
+    ],
+)
+def test_history_failure_stops_next_batch(episode_sync, trakt_server, history, title):
+    _, notifications = episode_sync
+    api, requests, responses = trakt_server
+    api.authorization["refresh_token"] = "refresh"
+    responses.update(
+        {
+            "/oauth/token": [
+                (200, {}, {"access_token": "new", "refresh_token": "next"})
+            ],
+            "/sync/history": history.copy(),
+        }
+    )
+
+    Sync(api=api, library="episodes").sync()
+
+    assert sum(path == "/sync/history" for _, path, _, _ in requests) == len(history)
+    assert notifications[-1] == (
+        title,
+        "Uploading watch history failed. Check the Kodi log for details.",
+    )
+
+
+@pytest.fixture
+def watched_show():
+    return {
+        "show": {"title": "Show 1", "year": 2025, "ids": {"trakt": 1, "tvdb": 1}},
+        "seasons": [{"number": 1, "episodes": [{"number": 1, "plays": 1}]}],
+    }
+
+
+@pytest.mark.parametrize("progress", [-1, 101])
+def test_invalid_playback_position_stops_sync(
+    episode_sync, trakt_server, watched_show, progress
+):
+    settings, notifications = episode_sync
+    settings["trakt_episode_playback"] = "true"
+    api, requests, responses = trakt_server
+    item = {
+        "show": watched_show["show"],
+        "episode": {"season": 1, "number": 1},
+        "progress": progress,
+    }
+    responses["/sync/playback/episodes?page=1&limit=100"] = [(200, {}, [item])]
+
+    Sync(api=api, library="episodes").sync()
+
+    assert [path for _, path, _, _ in requests] == list(responses)
+    assert notifications[-1] == (
+        "Trakt sync failed (HTTP 200)",
+        "Reading playback progress failed. Check the Kodi log for details.",
+    )
+
+
+def test_collection_count_cannot_exceed_submission(trakt_server):
+    api, _, responses = trakt_server
+    responses["/sync/collection"] = [
+        (201, {}, {"added": {"movies": 2}, "not_found": {}})
+    ]
+    with pytest.raises(traktapi.TraktSyncError, match="Invalid added count"):
+        api.addToCollection({"movies": [{"ids": {"trakt": 1}}]})
+
+
 def test_episode_sync_batches_missing_watches_and_honors_retry_after(
-    episode_sync, trakt_server
+    episode_sync, trakt_server, watched_show
 ):
     settings, notifications = episode_sync
     settings["add_episodes_to_trakt"] = "true"
     api, requests, responses = trakt_server
     responses.update(
         {
-            "/sync/collection/shows?page=1&limit=100": [(200, {}, [])],
             "/sync/watched/shows?page=1&limit=100&extended=progress": [
-                (
-                    200,
-                    {},
-                    [
-                        {
-                            "show": {
-                                "title": "Show 1",
-                                "ids": {"tvdb": 1},
-                                "year": 2025,
-                            },
-                            "seasons": [
-                                {"number": 1, "episodes": [{"number": 1, "plays": 1}]}
-                            ],
-                        }
-                    ],
-                )
+                (200, {}, [watched_show])
             ],
             "/sync/collection": [
-                (201, {}, {"added": {"episodes": 50}}),
-                (201, {}, {"added": {"episodes": 3}}),
+                (201, {}, {"added": {"episodes": 50}, "not_found": {"shows": []}}),
+                (201, {}, {"added": {"episodes": 3}, "not_found": {"shows": []}}),
             ],
             "/sync/history": [
                 (429, {"Retry-After": "3"}, {}),
-                (201, {}, {"added": {"episodes": 50}}),
-                (201, {}, {"added": {"episodes": 1}}),
+                (201, {}, {"added": {"episodes": 50}, "not_found": {"shows": []}}),
+                (201, {}, {"added": {"episodes": 1}, "not_found": {"shows": []}}),
             ],
         }
     )
@@ -224,15 +442,69 @@ def test_episode_sync_batches_missing_watches_and_honors_retry_after(
     ]
 
 
-def test_episode_sync_stops_when_a_later_watched_page_fails(episode_sync, trakt_server):
+@pytest.mark.parametrize(
+    "headers", [{"X-Pagination-Item-Count": "1"}, {"X-Pagination-Page-Count": "2"}]
+)
+def test_missing_watched_items_stop_upload(episode_sync, trakt_server, headers):
+    _, notifications = episode_sync
+    api, requests, responses = trakt_server
+    responses["/sync/watched/shows?page=1&limit=100&extended=progress"] = [
+        (200, headers, [])
+    ]
+
+    Sync(api=api, library="episodes").sync()
+
+    assert [path for _, path, _, _ in requests] == list(responses)
+    assert (
+        notifications[-1][1]
+        == "Reading episode watch history failed. Check the Kodi log for details."
+    )
+
+
+@pytest.mark.parametrize(
+    ("path", "args"),
+    [("/movies/1", (1,)), ("/shows/1/seasons/2/episodes/3", (1, (2, 3)))],
+)
+def test_required_runtime_reports_http_failure(trakt_server, path, args):
+    api, _, responses = trakt_server
+    responses[f"{path}?extended=full"] = [(503, {"Retry-After": "65"}, {})]
+    with pytest.raises(traktapi.TraktSyncError) as error:
+        api.getRuntimeSeconds(*args)
+    assert (error.value.path, error.value.status, error.value.retry_after) == (
+        path,
+        503,
+        65,
+    )
+
+
+def test_partial_history_response_prevents_upload(
+    episode_sync, trakt_server, watched_show
+):
+    _, notifications = episode_sync
+    api, requests, responses = trakt_server
+    responses["/sync/watched/shows?page=1&limit=100&extended=progress"] = [
+        (206, {}, [watched_show])
+    ]
+
+    Sync(api=api, library="episodes").sync()
+
+    assert [path for _, path, _, _ in requests] == list(responses)
+    assert notifications[-1] == (
+        "Trakt sync failed (HTTP 206)",
+        "Reading episode watch history failed. Check the Kodi log for details.",
+    )
+
+
+def test_episode_sync_stops_when_a_later_watched_page_fails(
+    episode_sync, trakt_server, watched_show
+):
     settings, notifications = episode_sync
     settings["add_episodes_to_trakt"] = "true"
     api, requests, responses = trakt_server
     responses.update(
         {
-            "/sync/collection/shows?page=1&limit=100": [(200, {}, [])],
             "/sync/watched/shows?page=1&limit=100&extended=progress": [
-                (200, {"X-Pagination-Page-Count": "2"}, [])
+                (200, {"X-Pagination-Page-Count": "2"}, [watched_show])
             ],
             "/sync/watched/shows?page=2&limit=100&extended=progress": [
                 (429, {}, {}),
@@ -288,13 +560,7 @@ def test_episode_sync_stops_after_a_failed_history_batch(
 ):
     _, notifications = episode_sync
     api, requests, responses = trakt_server
-    responses.update(
-        {
-            "/sync/collection/shows?page=1&limit=100": [(200, {}, [])],
-            "/sync/watched/shows?page=1&limit=100&extended=progress": [(200, {}, [])],
-            "/sync/history": [(status, {}, {})] * attempts,
-        }
-    )
+    responses["/sync/history"] = [(status, {}, {})] * attempts
 
     Sync(api=api, library="episodes").sync()
 
@@ -353,6 +619,29 @@ def test_merge_movie_sync_payloads_preserves_object_shape():
     movie = store[1]
     assert movie.to_dict()["collected_at"] == "2024-01-01"
     assert movie.to_dict()["plays"] == 2
+
+
+@pytest.mark.parametrize(
+    "rating_ids, extra", [({"trakt": 1, "tmdb": 42}, {"plays": 0}), ({"trakt": 1}, {})]
+)
+def test_movie_rating_does_not_reupload_watched_movie(trakt_server, rating_ids, extra):
+    api, _, responses = trakt_server
+    movie = {"title": "Movie", "year": 2024, "ids": {"trakt": 1, "tmdb": 42}}
+    responses["/sync/watched/movies?page=1&limit=100"] = [
+        (200, {}, [{"movie": movie, "plays": 2}])
+    ]
+    rated = {"movie": {**movie, "ids": rating_ids, **extra}, "rating": 7}
+    for rating in range(1, 11):
+        responses[f"/sync/ratings/movies/{rating}?page=1&limit=100"] = [
+            (200, {}, [rated] if rating == 7 else [])
+        ]
+
+    movies = api.getMoviesWatched({})
+    api.getMoviesRated(movies, require_complete=True)
+    remote = movies[1].to_dict()
+    local = {"movieid": 3, "ids": {"tmdb": 42}, "watched": 1, "collected": 1}
+    assert utilities.compareMovies([local], [remote], False, watched=True) == []
+    assert (remote["plays"], remote["rating"]) == (2, 7)
 
 
 def test_merge_movie_collection_payload_preserves_legacy_defaults():
@@ -653,14 +942,14 @@ def test_get_all_pages_follows_pagination_headers():
                 authorized=True,
                 timeout=90,
                 include_headers=True,
-                raise_sync_error=False,
+                sync_response=False,
             ),
             mock.call(
                 "/sync/collection/movies?page=2&limit=100",
                 authorized=True,
                 timeout=90,
                 include_headers=True,
-                raise_sync_error=False,
+                sync_response=False,
             ),
         ]
     )
@@ -680,7 +969,7 @@ def test_get_all_pages_merges_extra_params_into_query():
         authorized=True,
         timeout=90,
         include_headers=True,
-        raise_sync_error=False,
+        sync_response=False,
     )
 
 
@@ -691,10 +980,10 @@ def test_get_all_ratings_fetches_current_rating_bucket_endpoints():
     api._get_all_ratings("movies")
 
     assert api._get_all_pages.call_args_list[0] == mock.call(
-        "/sync/ratings/movies/1", authorized=True, timeout=90
+        "/sync/ratings/movies/1", authorized=True, timeout=90, require_complete=False
     )
     assert api._get_all_pages.call_args_list[-1] == mock.call(
-        "/sync/ratings/movies/10", authorized=True, timeout=90
+        "/sync/ratings/movies/10", authorized=True, timeout=90, require_complete=False
     )
     assert api._get_all_pages.call_count == 10
 
@@ -710,7 +999,7 @@ def test_movie_playback_progress_uses_pagination():
     result = api.getMoviePlaybackProgress()
 
     api._get_all_pages.assert_called_once_with(
-        "/sync/playback/movies", authorized=True, timeout=90
+        "/sync/playback/movies", authorized=True, timeout=90, require_complete=True
     )
     assert result[0].to_dict()["progress"] == 50
 
@@ -730,7 +1019,7 @@ def test_episode_playback_progress_uses_pagination():
     result = api.getEpisodePlaybackProgress()
 
     api._get_all_pages.assert_called_once_with(
-        "/sync/playback/episodes", authorized=True, timeout=90
+        "/sync/playback/episodes", authorized=True, timeout=90, require_complete=True
     )
     episode = result[0].to_dict()["seasons"][0]["episodes"][0]
     assert episode["progress"] == 50

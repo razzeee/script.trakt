@@ -1,14 +1,18 @@
 import logging
 import os
+import re
 import threading
 import time
 import urllib.error
 import urllib.parse
 import urllib.request
 from collections.abc import Iterable
+from email.utils import parsedate_to_datetime
+from http.client import HTTPException
 from json import JSONDecodeError, dumps, loads
+from math import ceil
 from random import uniform
-from typing import Any, Optional
+from typing import Any, NamedTuple, Optional
 
 import xbmcaddon
 
@@ -35,6 +39,55 @@ __addonversion__ = __addon__.getAddonInfo("version")
 
 logger = logging.getLogger(__name__)
 
+MOVIE_COLLECTION = "/sync/collection/movies"
+SHOW_COLLECTION = "/sync/collection/shows"
+MOVIE_HISTORY = "/sync/watched/movies"
+SHOW_HISTORY = "/sync/watched/shows"
+MOVIE_PLAYBACK = "/sync/playback/movies"
+EPISODE_PLAYBACK = "/sync/playback/episodes"
+COLLECTION = "/sync/collection"
+REMOVE_COLLECTION = "/sync/collection/remove"
+HISTORY = "/sync/history"
+RATINGS = "/sync/ratings"
+TOKEN = "/oauth/token"
+BEARER_TOKEN = re.compile(r"[A-Za-z0-9._~+/-]+=*")
+
+
+class SyncRead(NamedTuple):
+    operation: str
+    media_type: str
+    message_id: int
+    rating: int | None = None
+
+
+def rating_paths(media_type: str) -> Iterable[tuple[int, str]]:
+    for rating in range(1, 11):
+        yield rating, f"{RATINGS}/{media_type}/{rating}"
+
+
+SYNC_READS = {
+    MOVIE_COLLECTION: SyncRead("collection", "movies", 32200),
+    SHOW_COLLECTION: SyncRead("collection", "shows", 32201),
+    MOVIE_HISTORY: SyncRead("watched", "movies", 32202),
+    SHOW_HISTORY: SyncRead("watched", "shows", 32203),
+    MOVIE_PLAYBACK: SyncRead("playback", "movies", 32217),
+    EPISODE_PLAYBACK: SyncRead("playback", "episodes", 32217),
+    **{
+        path: SyncRead("ratings", media, 32208, rating)
+        for media in ("movies", "shows", "episodes")
+        for rating, path in rating_paths(media)
+    },
+}
+
+SYNC_MESSAGES = {
+    **{path: read.message_id for path, read in SYNC_READS.items()},
+    COLLECTION: 32204,
+    REMOVE_COLLECTION: 32205,
+    HISTORY: 32206,
+    RATINGS: 32207,
+    TOKEN: 32218,
+}
+
 
 class TraktSyncError(RuntimeError):
     def __init__(
@@ -46,9 +99,130 @@ class TraktSyncError(RuntimeError):
         retry_after: int | None = None,
     ) -> None:
         super().__init__(message)
-        self.path = path
+        self.path = path.partition("?")[0] if path else None
         self.status = status
         self.retry_after = retry_after
+
+    @classmethod
+    def from_http(
+        cls, method: str, path: str, exc: urllib.error.HTTPError
+    ) -> "TraktSyncError":
+        return cls(
+            f"{method} {path} returned HTTP {exc.code}",
+            path=path,
+            status=exc.code,
+            retry_after=retry_delay(exc.headers.get("Retry-After")),
+        )
+
+
+class SyncResponse(NamedTuple):
+    path: str
+    status: int
+    headers: Any
+    data: Any
+
+    def error(self, reason: str) -> TraktSyncError:
+        return TraktSyncError(
+            f"{reason}: {self.path}",
+            path=self.path,
+            status=self.status,
+            retry_after=retry_delay(self.headers.get("Retry-After")),
+        )
+
+
+def retry_delay(value: str | None, *, allow_date: bool = True) -> int | None:
+    if not value:
+        return None
+    try:
+        seconds = int(value)
+    except ValueError:
+        if not allow_date:
+            return None
+        try:
+            return max(0, ceil(parsedate_to_datetime(value).timestamp() - time.time()))
+        except (ValueError, TypeError, OverflowError, OSError):
+            return None
+    return seconds if seconds >= 0 else None
+
+
+def valid_sync_item(read: SyncRead, item: dict) -> bool:
+    if not isinstance(item, dict):
+        return False
+    operation, media_type = read.operation, read.media_type
+    media = item.get("movie" if media_type == "movies" else "show")
+    if not isinstance(media, dict):
+        return False
+    ids = media.get("ids")
+    if (
+        not isinstance(ids, dict)
+        or not any(ids.values())
+        or any(
+            value is not None and type(value) not in (int, str)
+            for value in ids.values()
+        )
+    ):
+        return False
+    if not isinstance(media.get("title"), str) or not media["title"].strip():
+        return False
+    if media_type != "movies" and "year" not in media:
+        return False
+    if read.rating is not None and (
+        type(item.get("rating")) is not int
+        or item["rating"] != read.rating
+        or "seasons" in media
+        or "seasons" in item
+    ):
+        return False
+    if operation == "playback" and (
+        not ids.get("trakt")
+        or type(item.get("progress")) not in (int, float)
+        or not 0 <= item["progress"] <= 100
+    ):
+        return False
+    if media_type != "movies" and (
+        "season" in item
+        or (media_type != "episodes" and "episode" in item)
+        or ("seasons" in media and not valid_seasons(media["seasons"], operation))
+        or ("seasons" in item and not valid_seasons(item["seasons"], operation))
+    ):
+        return False
+    if media_type == "episodes":
+        episode = item.get("episode")
+        return valid_episode(episode, operation) and type(episode.get("season")) is int
+    if media_type == "movies":
+        return (
+            "seasons" not in media
+            and type(media.get("plays", 0)) is int
+            and (operation != "watched" or type(item.get("plays")) is int)
+        )
+    return (
+        operation not in ("collection", "watched")
+        or "seasons" in item
+        or "seasons" in media
+    )
+
+
+def valid_episode(episode: dict, operation: str) -> bool:
+    return (
+        isinstance(episode, dict)
+        and type(episode.get("number")) is int
+        and "seasons" not in episode
+        and type(episode.get("plays", None if operation == "watched" else 0)) is int
+    )
+
+
+def valid_seasons(seasons: list, operation: str) -> bool:
+    if not isinstance(seasons, list):
+        return False
+    for season in seasons:
+        if not isinstance(season, dict) or type(season.get("number")) is not int:
+            return False
+        episodes = season.get("episodes")
+        if not isinstance(episodes, list) or not all(
+            valid_episode(episode, operation) for episode in episodes
+        ):
+            return False
+    return True
 
 
 class TraktObject:
@@ -145,7 +319,7 @@ class TraktClient:
         include_headers: bool = False,
         include_error_code: bool = False,
         base_url: str | None = None,
-        raise_sync_error: bool = False,
+        sync_response: bool = False,
     ) -> Any:
         url = (base_url or self.api_url) + path
         data = dumps(body).encode("utf-8") if body is not None else None
@@ -167,23 +341,32 @@ class TraktClient:
                 )
             )
 
+        response = None
         try:
             if "Authorization" in headers and method in ("POST", "PUT", "DELETE"):
                 self._wait_for_write_slot()
             with opener.open(request, timeout=timeout) as response:
+                if sync_response and response.status == 206:
+                    raise SyncResponse(
+                        path, response.status, response.headers, None
+                    ).error("Partial Trakt response")
                 raw = response.read().decode("utf-8")
                 data = loads(raw) if raw else None
+                if sync_response:
+                    return SyncResponse(path, response.status, response.headers, data)
                 if include_error_code:
                     return data, None
                 if include_headers:
                     return data, response.headers
                 return data
         except urllib.error.HTTPError as exc:
-            retry_after = self._retry_after(exc) if exc.code == 429 else None
             if exc.code == 429 and retry:
-                delay = retry_after
+                delay = retry_delay(
+                    exc.headers.get("Retry-After"), allow_date=sync_response
+                )
                 if (
                     delay is None
+                    and sync_response
                     and authorization
                     and exc.headers.get("Retry-After") is None
                 ):
@@ -203,36 +386,31 @@ class TraktClient:
                         include_headers=include_headers,
                         include_error_code=include_error_code,
                         base_url=base_url,
-                        raise_sync_error=raise_sync_error,
+                        sync_response=sync_response,
                     )
             if exc.code == 401 and authorization and authorization.get("refresh_token"):
                 raise
             logger.debug(f"Trakt request failed: {method} {path} -> {exc.code}")
-            if raise_sync_error:
-                raise TraktSyncError(
-                    f"{method} {path} returned HTTP {exc.code}",
-                    path=path.split("?", 1)[0],
-                    status=exc.code,
-                    retry_after=retry_after,
-                ) from exc
+            if sync_response:
+                raise TraktSyncError.from_http(method, path, exc) from exc
             if include_error_code:
                 return None, exc.code
             return None
-        except (urllib.error.URLError, TimeoutError, JSONDecodeError) as exc:
+        except (OSError, HTTPException, UnicodeDecodeError, JSONDecodeError) as exc:
+            if sync_response:
+                if response is not None:
+                    raise SyncResponse(
+                        path, response.status, response.headers, None
+                    ).error(f"Invalid {method} response: {exc}") from exc
+                raise TraktSyncError(
+                    f"{method} {path} failed: {exc}", path=path
+                ) from exc
+            if not isinstance(exc, (urllib.error.URLError, TimeoutError)):
+                raise
             logger.debug(f"Trakt request failed: {method} {path} -> {exc}")
             if include_error_code:
                 return None, None
             return None
-
-    def _retry_after(self, exc: urllib.error.HTTPError) -> int | None:
-        try:
-            retry_after = int(exc.headers.get("Retry-After"))
-        except (TypeError, ValueError):
-            return None
-
-        if retry_after < 0:
-            return None
-        return retry_after
 
     def build_path(self, path: str, params: dict | None = None) -> str:
         if not params:
@@ -359,22 +537,27 @@ class traktAPI:
         timeout: int = 30,
         include_headers: bool = False,
         retry: bool = True,
-        raise_sync_error: bool = False,
+        sync_response: bool = False,
     ) -> Any:
         if not self.client:
+            if sync_response:
+                raise TraktSyncError("No Trakt client", path=path)
             return None
-        authorization = self.authorization if authorized else None
-        try:
+
+        def send(allow_retry: bool) -> Any:
             return self.client.request(
                 method,
                 path,
                 body,
-                authorization=authorization,
+                authorization=self.authorization if authorized else None,
                 timeout=timeout,
-                retry=retry,
+                retry=allow_retry,
                 include_headers=include_headers,
-                raise_sync_error=raise_sync_error,
+                sync_response=sync_response,
             )
+
+        try:
+            return send(retry)
         except urllib.error.HTTPError as exc:
             if (
                 exc.code == 401
@@ -384,7 +567,7 @@ class traktAPI:
             ):
                 refreshed = self.client.request(
                     "POST",
-                    "/oauth/token",
+                    TOKEN,
                     {
                         "refresh_token": self.authorization.get("refresh_token"),
                         "client_id": self.client.client_id,
@@ -394,28 +577,35 @@ class traktAPI:
                     },
                     timeout=90,
                     retry=False,
+                    sync_response=sync_response,
                 )
+                if sync_response:
+                    tokens = refreshed.data
+                    if (
+                        not isinstance(tokens, dict)
+                        or not isinstance(tokens.get("access_token"), str)
+                        or not BEARER_TOKEN.fullmatch(tokens["access_token"])
+                        or not isinstance(tokens.get("refresh_token"), str)
+                        or not tokens["refresh_token"].strip()
+                        or not tokens["refresh_token"].isprintable()
+                    ):
+                        raise refreshed.error("Invalid Trakt token response")
+                    refreshed = tokens
                 if refreshed:
                     self.on_token_refreshed(refreshed)
                     if not retry:
                         return None
-                    return self.client.request(
-                        method,
-                        path,
-                        body,
-                        authorization=self.authorization,
-                        timeout=timeout,
-                        retry=False,
-                        include_headers=include_headers,
-                        raise_sync_error=raise_sync_error,
-                    )
+                    try:
+                        return send(False)
+                    except urllib.error.HTTPError as replay_error:
+                        if not sync_response:
+                            raise
+                        raise TraktSyncError.from_http(
+                            method, path, replay_error
+                        ) from replay_error
             logger.debug(f"Trakt request failed: {method} {path} -> {exc.code}")
-            if raise_sync_error:
-                raise TraktSyncError(
-                    f"{method} {path} returned HTTP {exc.code}",
-                    path=path.split("?", 1)[0],
-                    status=exc.code,
-                ) from exc
+            if sync_response:
+                raise TraktSyncError.from_http(method, path, exc) from exc
             return None
 
     def _get(
@@ -425,7 +615,7 @@ class traktAPI:
         timeout: int = 30,
         include_headers: bool = False,
         retry: bool = True,
-        raise_sync_error: bool = False,
+        sync_response: bool = False,
     ) -> Any:
         return self._request(
             "GET",
@@ -434,7 +624,7 @@ class traktAPI:
             timeout=timeout,
             include_headers=include_headers,
             retry=retry,
-            raise_sync_error=raise_sync_error,
+            sync_response=sync_response,
         )
 
     def _post(
@@ -471,6 +661,7 @@ class traktAPI:
         results = []
         page = 1
         page_count = 1
+        item_count = None
         while page <= page_count:
             query = {"page": page, "limit": limit}
             if params:
@@ -481,7 +672,7 @@ class traktAPI:
                 authorized=authorized,
                 timeout=timeout,
                 include_headers=True,
-                raise_sync_error=require_complete,
+                sync_response=require_complete,
             )
             if not response:
                 if require_complete:
@@ -490,11 +681,15 @@ class traktAPI:
                     )
                 break
 
-            data, headers = response
-            if require_complete and not isinstance(data, list):
-                raise TraktSyncError(
-                    f"Invalid page {page} of {path} from Trakt", path=path
-                )
+            if require_complete:
+                data, headers = response.data, response.headers
+            else:
+                data, headers = response
+            if require_complete and (
+                not isinstance(data, list)
+                or not all(valid_sync_item(SYNC_READS[path], item) for item in data)
+            ):
+                raise response.error(f"Invalid page {page}")
             if data:
                 if isinstance(data, list):
                     results.extend(data)
@@ -502,53 +697,63 @@ class traktAPI:
                     results.append(data)
 
             try:
+                if require_complete and "X-Pagination-Item-Count" in headers:
+                    count = int(headers["X-Pagination-Item-Count"])
+                    if item_count is not None and count != item_count:
+                        raise response.error("Item count changed")
+                    item_count = count
                 reported_page_count = int(
                     headers.get("X-Pagination-Page-Count", page_count)
                 )
-                if require_complete and reported_page_count < page_count and page > 1:
-                    raise TraktSyncError(
-                        f"Pagination changed while reading {path} from Trakt", path=path
-                    )
+                if require_complete and (
+                    reported_page_count < 0
+                    or (not data and reported_page_count > 1)
+                    or (reported_page_count == 0 and data)
+                    or (page > 1 and reported_page_count != page_count)
+                    or int(headers.get("X-Pagination-Page", page)) != page
+                ):
+                    raise response.error("Pagination changed")
                 page_count = reported_page_count
             except (TypeError, ValueError):
                 if require_complete:
-                    raise TraktSyncError(
-                        f"Invalid pagination for {path} from Trakt", path=path
-                    ) from None
+                    raise response.error("Invalid pagination") from None
                 page_count = page
             page += 1
 
+        if item_count is not None and len(results) != item_count:
+            raise response.error("Incomplete results")
         return results
 
-    def _get_all_ratings(self, media_type: str) -> list:
+    def _get_all_ratings(
+        self, media_type: str, *, require_complete: bool = False
+    ) -> list:
         results = []
-        for rating in range(1, 11):
-            results.extend(
-                self._get_all_pages(
-                    f"/sync/ratings/{media_type}/{rating}",
-                    authorized=True,
-                    timeout=90,
-                )
+        for _, path in rating_paths(media_type):
+            entries = self._get_all_pages(
+                path, authorized=True, timeout=90, require_complete=require_complete
             )
+            results.extend(entries)
         return results
 
     def _merge_object(
         self, store: dict, item: dict, media_key: str, metadata_keys: Iterable[str]
     ) -> None:
-        media = dict(item.get(media_key) or item)
-        for key in metadata_keys:
-            if key in item:
-                media[key] = item[key]
+        media = item.get(media_key) or item
+        metadata = {field: item[field] for field in metadata_keys if field in item}
         ids = media.get("ids") or {}
         key = ids.get("trakt") or media.get("title") or len(store)
         existing = store.get(key)
-        if existing:
-            merged = existing.to_dict()
-            merged.update(media)
-        else:
-            merged = media
+        merged = existing.to_dict() if existing else {}
+        for field in ("title", "year"):
+            if field in media:
+                merged.setdefault(field, media[field])
+        merged["ids"] = {
+            **ids,
+            **{name: value for name, value in merged.get("ids", {}).items() if value},
+        }
+        merged.update(metadata)
         if media_key == "movie":
-            self._normalize_video(merged, media)
+            self._normalize_video(merged, metadata)
         store[key] = TraktObject(merged)
 
     def _normalize_video(self, merged: dict, incoming: dict) -> None:
@@ -697,14 +902,14 @@ class traktAPI:
 
     def getShowsCollected(self, shows: dict) -> dict:
         for item in self._get_all_pages(
-            "/sync/collection/shows", authorized=True, timeout=90, require_complete=True
+            SHOW_COLLECTION, authorized=True, timeout=90, require_complete=True
         ):
             self._merge_show(shows, item, ("collected_at",))
         return shows
 
     def getMoviesCollected(self, movies: dict) -> dict:
         for item in self._get_all_pages(
-            "/sync/collection/movies",
+            MOVIE_COLLECTION,
             authorized=True,
             timeout=90,
             require_complete=True,
@@ -717,7 +922,7 @@ class traktAPI:
         # it Trakt returns show-level plays only and episode watched-state can't
         # be synced. All sync endpoints are also paginated, so page through them.
         for item in self._get_all_pages(
-            "/sync/watched/shows",
+            SHOW_HISTORY,
             authorized=True,
             timeout=90,
             params={"extended": "progress"},
@@ -730,49 +935,78 @@ class traktAPI:
 
     def getMoviesWatched(self, movies: dict) -> dict:
         for item in self._get_all_pages(
-            "/sync/watched/movies", authorized=True, timeout=90, require_complete=True
+            MOVIE_HISTORY, authorized=True, timeout=90, require_complete=True
         ):
             self._merge_object(
                 movies, item, "movie", ("plays", "last_watched_at", "last_updated_at")
             )
         return movies
 
-    def getShowsRated(self, shows: dict) -> dict:
-        for item in self._get_all_ratings("shows"):
+    def getShowsRated(self, shows: dict, *, require_complete: bool = False) -> dict:
+        for item in self._get_all_ratings("shows", require_complete=require_complete):
             self._merge_show(shows, item, ("rated_at", "rating"))
         return shows
 
-    def getEpisodesRated(self, shows: dict) -> dict:
-        for item in self._get_all_ratings("episodes"):
+    def getEpisodesRated(self, shows: dict, *, require_complete: bool = False) -> dict:
+        for item in self._get_all_ratings(
+            "episodes", require_complete=require_complete
+        ):
             self._merge_show(shows, item, ("rated_at", "rating"))
         return shows
 
-    def getMoviesRated(self, movies: dict) -> dict:
-        for item in self._get_all_ratings("movies"):
+    def getMoviesRated(self, movies: dict, *, require_complete: bool = False) -> dict:
+        for item in self._get_all_ratings("movies", require_complete=require_complete):
             self._merge_object(movies, item, "movie", ("rated_at", "rating"))
         return movies
 
-    def _sync_write(self, path: str, media: dict) -> None:
-        result = self._request(
-            "POST", path, body=media, authorized=True, raise_sync_error=True
+    def _sync_write(self, path: str, media: dict, *, expected: str = "added") -> None:
+        response = self._request(
+            "POST", path, body=media, authorized=True, sync_response=True
         )
-        if not isinstance(result, dict):
-            raise TraktSyncError(f"Could not complete {path} on Trakt", path=path)
+        result = response.data
+        if not isinstance(result, dict) or not isinstance(result.get(expected), dict):
+            raise response.error("Invalid write response")
+        unmatched = result.get("not_found")
+        if not isinstance(unmatched, dict) or any(
+            items != [] for items in unmatched.values()
+        ):
+            raise response.error("Trakt could not match all items")
+        if "movies" in media:
+            kind, submitted = "movies", len(media["movies"])
+        elif path == RATINGS and all("rating" in show for show in media["shows"]):
+            kind, submitted = "shows", len(media["shows"])
+        else:
+            kind = "episodes"
+            submitted = sum(
+                len(season["episodes"])
+                for show in media["shows"]
+                for season in show["seasons"]
+            )
+        count = result[expected].get(kind)
+        if (
+            type(count) is not int
+            or not 0 <= count <= submitted
+            or (path == HISTORY and count != submitted)
+        ):
+            raise response.error(f"Invalid {expected} count for {kind}")
+
+    def addRatingBatch(self, media: dict) -> None:
+        self._sync_write(RATINGS, media)
 
     def addToCollection(self, mediaObject: dict) -> None:
-        self._sync_write("/sync/collection", mediaObject)
+        self._sync_write(COLLECTION, mediaObject)
 
     def removeFromCollection(self, mediaObject: dict) -> None:
-        self._sync_write("/sync/collection/remove", mediaObject)
+        self._sync_write(REMOVE_COLLECTION, mediaObject, expected="deleted")
 
     def addHistoryBatch(self, media: dict) -> None:
-        self._sync_write("/sync/history", media)
+        self._sync_write(HISTORY, media)
 
     def addToHistory(self, mediaObject: dict) -> dict | None:
         # don't retry this call; it may cause multiple watches
         return self._request(
             "POST",
-            "/sync/history",
+            HISTORY,
             body=mediaObject,
             authorized=True,
             timeout=30,
@@ -809,7 +1043,7 @@ class traktAPI:
 
     # Send a rating to Trakt as mediaObject so we can add the rating
     def addRating(self, mediaObject: dict) -> dict | None:
-        return self._post("/sync/ratings", mediaObject)
+        return self._post(RATINGS, mediaObject)
 
     # Send a rating to Trakt as mediaObject so we can remove the rating
     def removeRating(self, mediaObject: dict) -> dict | None:
@@ -818,7 +1052,7 @@ class traktAPI:
     def getMoviePlaybackProgress(self) -> list[TraktObject]:
         progressMovies = []
         for item in self._get_all_pages(
-            "/sync/playback/movies", authorized=True, timeout=90
+            MOVIE_PLAYBACK, authorized=True, timeout=90, require_complete=True
         ):
             movie = dict(item.get("movie") or {})
             for key in ("progress", "paused_at", "id"):
@@ -831,7 +1065,10 @@ class traktAPI:
     def getEpisodePlaybackProgress(self) -> list[TraktObject]:
         progressEpisodes = []
         for item in self._get_all_pages(
-            "/sync/playback/episodes", authorized=True, timeout=90
+            EPISODE_PLAYBACK,
+            authorized=True,
+            timeout=90,
+            require_complete=True,
         ):
             show = dict(item.get("show") or {})
             episode = dict(item.get("episode") or {})
@@ -847,8 +1084,33 @@ class traktAPI:
 
         return progressEpisodes
 
-    def getMovieSummary(self, movieId: str, extended: str | None = None) -> TraktObject:
-        path = "/movies/{}".format(urllib.parse.quote(str(movieId), safe=""))
+    def getRuntimeSeconds(
+        self, trakt_id: int, episode: tuple[int, int] | None = None
+    ) -> float:
+        if episode is None:
+            path = self._movie_path(trakt_id)
+        else:
+            path = self._episode_path(trakt_id, *episode)
+        response = self._get(f"{path}?extended=full", sync_response=True)
+        result = response.data
+        if (
+            not isinstance(result, dict)
+            or type(result.get("runtime")) not in (int, float)
+            or result["runtime"] <= 0
+        ):
+            raise response.error("Missing runtime")
+        return result["runtime"] * 60
+
+    @staticmethod
+    def _movie_path(movie_id: str | int) -> str:
+        return "/movies/{}".format(urllib.parse.quote(str(movie_id), safe=""))
+
+    def getMovieSummary(
+        self,
+        movieId: str,
+        extended: str | None = None,
+    ) -> TraktObject:
+        path = self._movie_path(movieId)
         if self.client:
             path = self.client.build_path(path, {"extended": extended})
         result = self._get(path)
@@ -871,14 +1133,18 @@ class traktAPI:
         )
         return [TraktSeason(season) for season in result or []]
 
-    def getEpisodeSummary(
-        self, showId: str, season: int, episode: int, extended: str | None = None
-    ) -> Any:
-        path = "/shows/{}/seasons/{}/episodes/{}".format(
+    @staticmethod
+    def _episode_path(showId: str | int, season: int, episode: int) -> str:
+        return "/shows/{}/seasons/{}/episodes/{}".format(
             urllib.parse.quote(str(showId), safe=""),
             season,
             episode,
         )
+
+    def getEpisodeSummary(
+        self, showId: str, season: int, episode: int, extended: str | None = None
+    ) -> Any:
+        path = self._episode_path(showId, season, episode)
         if self.client:
             path = self.client.build_path(path, {"extended": extended})
         result = self._get(path)
