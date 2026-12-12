@@ -1,4 +1,6 @@
+import copy
 import logging
+from dataclasses import dataclass
 from typing import Any, Literal
 
 import xbmc
@@ -9,6 +11,23 @@ from resources.lib.kodiUtilities import getSettingAsBool
 
 progress = xbmcgui.DialogProgress()
 logger = logging.getLogger(__name__)
+
+
+@dataclass(frozen=True)
+class ResumeSyncResult:
+    candidates: int = 0
+    attempted: int = 0
+    confirmed: int = 0
+    canceled: bool = False
+
+
+@dataclass(frozen=True)
+class _ResumeCandidate:
+    kodi_id: int
+    runtime_seconds: float | None
+    progress_percent: float
+    trakt_id: int | str | None
+    season_and_episode: tuple[int, int] | None = None
 
 
 class Sync:
@@ -53,25 +72,75 @@ class Sync:
         else:
             return getSettingAsBool("trakt_episode_playback")
 
-    def buildKodiPlaybackRequest(
+    def __playbackCandidates(
         self,
         media_type: Literal["movie", "episode"],
-        kodi_id: int,
-        runtime_seconds: float | None,
-        progress_percent: float,
-        trakt_id: int | str | None,
-        *,
-        season_and_episode: tuple[int, int] | None = None,
-    ) -> dict | None:
-        if (media_type == "episode") != (season_and_episode is not None):
-            raise ValueError("Only episode requests require season and episode numbers")
+        trakt_library: dict,
+        kodi_library: dict | list[dict],
+    ) -> list[_ResumeCandidate]:
+        trakt_library = copy.deepcopy(trakt_library)
+        kodi_library = copy.deepcopy(kodi_library)
+        match_by_title = kodiUtilities.getSettingAsBool("scrobble_fallback")
 
-        if (runtime_seconds is None or runtime_seconds <= 0) and trakt_id:
-            if season_and_episode is None:
-                summary = self.traktapi.getMovieSummary(trakt_id, extended="full")
+        if media_type == "movie":
+            movies = utilities.compareMovies(
+                trakt_library["movies"],
+                kodi_library,
+                match_by_title,
+                restrict=True,
+                playback=True,
+            )
+            logger.debug(
+                f"[Movies Sync] {len(movies)} movie(s) need a playback progress update"
+            )
+            return [
+                _ResumeCandidate(
+                    movie["movieid"],
+                    movie.get("runtime"),
+                    movie["progress"],
+                    (movie.get("ids") or {}).get("trakt"),
+                )
+                for movie in movies
+            ]
+
+        shows = utilities.compareEpisodes(
+            trakt_library, kodi_library, match_by_title, restrict=True, playback=True
+        )["shows"]
+        logger.debug(
+            f"[Episodes Sync] {len(shows)} show(s) are missing progress in Kodi"
+        )
+        candidates = []
+        for show in shows:
+            show_summary = utilities.formatShowEpisodes(show, short=True)
+            logger.debug(
+                f"[Episodes Sync] Playback progress candidates: {show_summary}"
+            )
+            trakt_id = show["ids"].get("trakt")
+            for season in show["seasons"]:
+                for episode in season["episodes"]:
+                    candidates.append(
+                        _ResumeCandidate(
+                            episode["ids"]["episodeid"],
+                            episode.get("runtime"),
+                            episode["progress"],
+                            trakt_id,
+                            (season["number"], episode["number"]),
+                        )
+                    )
+        return candidates
+
+    def __buildPlaybackRequest(
+        self, media_type: Literal["movie", "episode"], candidate: _ResumeCandidate
+    ) -> dict | None:
+        runtime_seconds = candidate.runtime_seconds
+        if (runtime_seconds is None or runtime_seconds <= 0) and candidate.trakt_id:
+            if candidate.season_and_episode is None:
+                summary = self.traktapi.getMovieSummary(
+                    candidate.trakt_id, extended="full"
+                )
             else:
                 summary = self.traktapi.getEpisodeSummary(
-                    trakt_id, *season_and_episode, extended="full"
+                    candidate.trakt_id, *candidate.season_and_episode, extended="full"
                 )
             runtime_minutes = getattr(summary, "runtime", None)
             runtime_seconds = (runtime_minutes or 0) * 60
@@ -82,22 +151,59 @@ class Sync:
             "jsonrpc": "2.0",
             "method": f"VideoLibrary.Set{media_type.title()}Details",
             "params": {
-                f"{media_type}id": kodi_id,
+                f"{media_type}id": candidate.kodi_id,
                 "resume": {
-                    "position": runtime_seconds / 100 * progress_percent,
+                    "position": runtime_seconds / 100 * candidate.progress_percent,
                     "total": runtime_seconds,
                 },
             },
         }
 
-    def writeKodiPlaybackProgress(
+    def syncPlaybackProgress(
         self,
         media_type: Literal["movie", "episode"],
-        candidates: list[dict | None],
+        trakt_library: dict | bool | None,
+        kodi_library: dict | list[dict],
         from_percent: int,
         to_percent: int,
-    ) -> None:
-        requests = [request for request in candidates if request is not None]
+    ) -> ResumeSyncResult:
+        """Sync one resume phase and report matches, writes sent, and writes confirmed."""
+        if (
+            not kodiUtilities.getSettingAsBool(f"trakt_{media_type}_playback")
+            or not isinstance(trakt_library, dict)
+            or not trakt_library
+        ):
+            return ResumeSyncResult()
+        if self.IsCanceled():
+            return ResumeSyncResult(canceled=True)
+
+        candidates = self.__playbackCandidates(media_type, trakt_library, kodi_library)
+        count = len(candidates)
+        if not candidates:
+            if media_type == "movie":
+                line1, message = "", 32125
+            else:
+                line1, message = kodiUtilities.getString(1441), 32129
+            self.UpdateProgress(
+                to_percent, line1=line1, line2=kodiUtilities.getString(message)
+            )
+            logger.debug(f"Kodi {media_type} progress is up to date.")
+            return ResumeSyncResult()
+
+        if media_type == "movie":
+            self.UpdateProgress(
+                from_percent, line1="", line2=kodiUtilities.getString(32117)
+            )
+
+        requests = []
+        for candidate in candidates:
+            if self.IsCanceled():
+                return ResumeSyncResult(candidates=count, canceled=True)
+            request = self.__buildPlaybackRequest(media_type, candidate)
+            if request is not None:
+                request["id"] = len(requests)
+                requests.append(request)
+
         updating_string, updated_string = {
             "movie": (32127, 32128),
             "episode": (32130, 32131),
@@ -107,15 +213,12 @@ class Sync:
                 from_percent, line2=kodiUtilities.getString(32126) % len(requests)
             )
 
-        for request_id, request in enumerate(requests):
-            request["id"] = request_id
-
-        updated = 0
+        confirmed = 0
         attempted = 0
         total = len(requests)
         for batch in utilities.chunks(requests, 50):
             if self.IsCanceled():
-                return
+                return ResumeSyncResult(count, attempted, confirmed, canceled=True)
             attempted += len(batch)
             percent = from_percent + (attempted / total) * (to_percent - from_percent)
             self.UpdateProgress(
@@ -131,11 +234,12 @@ class Sync:
                 and "result" in response
                 and isinstance(response.get("id"), int)
             }
-            updated += len(batch_ids & successful_ids)
+            confirmed += len(batch_ids & successful_ids)
 
         self.UpdateProgress(
-            to_percent, line2=kodiUtilities.getString(updated_string) % updated
+            to_percent, line2=kodiUtilities.getString(updated_string) % confirmed
         )
+        return ResumeSyncResult(count, attempted, confirmed)
 
     def __syncCollectionCheck(self, media_type: str) -> bool:
         if media_type == "movies":

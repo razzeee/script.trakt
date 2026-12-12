@@ -49,7 +49,7 @@ class SyncMovies:
 
         self.__addMoviesToKodiWatched(traktMovies, kodiMovies, 70, 80)
 
-        self.__addMovieProgressToKodi(traktMoviesProgress, kodiMovies, 81, 91)
+        self.sync.syncPlaybackProgress("movie", traktMoviesProgress, kodiMovies, 81, 91)
 
         self.__syncMovieRatings(traktMovies, kodiMovies, 92, 99)
 
@@ -425,63 +425,6 @@ class SyncMovies:
             self.sync.UpdateProgress(
                 toPercent,
                 line2=kodiUtilities.getString(32090) % len(kodiMoviesToUpdate),
-            )
-
-    def __addMovieProgressToKodi(
-        self,
-        traktMovies: dict,
-        kodiMovies: list[dict],
-        fromPercent: int,
-        toPercent: int,
-    ) -> None:
-        if (
-            kodiUtilities.getSettingAsBool("trakt_movie_playback")
-            and traktMovies
-            and not self.sync.IsCanceled()
-        ):
-            updateKodiTraktMovies = copy.deepcopy(traktMovies)
-            updateKodiKodiMovies = copy.deepcopy(kodiMovies)
-
-            kodiMoviesToUpdate = utilities.compareMovies(
-                updateKodiTraktMovies["movies"],
-                updateKodiKodiMovies,
-                kodiUtilities.getSettingAsBool("scrobble_fallback"),
-                restrict=True,
-                playback=True,
-            )
-            if len(kodiMoviesToUpdate) == 0:
-                self.sync.UpdateProgress(
-                    toPercent, line1="", line2=kodiUtilities.getString(32125)
-                )
-                logger.debug("[Movies Sync] Kodi movie progress is up to date.")
-                return
-
-            logger.debug(
-                f"[Movies Sync] {len(kodiMoviesToUpdate)} movie(s) need a playback progress update"
-            )
-            self.sync.UpdateProgress(
-                fromPercent, line1="", line2=kodiUtilities.getString(32117)
-            )
-            media_type = "movie"
-            requests = []
-            for movie in kodiMoviesToUpdate:
-                if self.sync.IsCanceled():
-                    return
-                requests.append(
-                    self.sync.buildKodiPlaybackRequest(
-                        media_type,
-                        movie["movieid"],
-                        movie.get("runtime"),
-                        movie["progress"],
-                        (movie.get("ids") or {}).get("trakt"),
-                    )
-                )
-
-            self.sync.writeKodiPlaybackProgress(
-                media_type,
-                requests,
-                fromPercent,
-                toPercent,
             )
 
     def __syncMovieRatings(
