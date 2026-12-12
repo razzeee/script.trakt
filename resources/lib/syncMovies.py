@@ -29,15 +29,7 @@ class SyncMovies:
             if sync.show_progress and not sync.run_silent:
                 progress.close()
             return
-        try:
-            traktMovies = self.__traktLoadMovies()
-        except Exception:  # noqa: BLE001 - preserve the existing broad failure boundary
-            logger.debug(
-                "[Movies Sync] Error getting Trakt.tv movie list, aborting movie Sync."
-            )
-            if sync.show_progress and not sync.run_silent:
-                progress.close()
-            return
+        traktMovies = self.__traktLoadMovies()
 
         traktMoviesProgress = self.__traktLoadMoviesPlaybackProgress(25, 36)
 
@@ -121,7 +113,9 @@ class SyncMovies:
         traktMovies = self.sync.traktapi.getMoviesWatched(traktMovies)
 
         if kodiUtilities.getSettingAsBool("trakt_sync_ratings"):
-            traktMovies = self.sync.traktapi.getMoviesRated(traktMovies)
+            traktMovies = self.sync.traktapi.getMoviesRated(
+                traktMovies, require_complete=True
+            )
 
         traktMovies = list(traktMovies.items())
 
@@ -144,13 +138,7 @@ class SyncMovies:
             self.sync.UpdateProgress(fromPercent, line2=kodiUtilities.getString(32122))
 
             logger.debug("[Movies Sync] Getting playback progress from Trakt.tv")
-            try:
-                traktProgressMovies = self.sync.traktapi.getMoviePlaybackProgress()
-            except Exception:  # noqa: BLE001 - preserve the existing broad failure boundary
-                logger.debug(
-                    "[Movies Sync] Invalid Trakt.tv playback progress list, possible error getting data from Trakt, aborting Trakt.tv playback update."
-                )
-                return False
+            traktProgressMovies = self.sync.traktapi.getMoviePlaybackProgress()
 
             x = float(len(traktProgressMovies))
             moviesProgress = {"movies": []}
@@ -211,13 +199,7 @@ class SyncMovies:
                 line2=kodiUtilities.getString(32063) % len(traktMoviesToAdd),
             )
 
-            moviesToAdd = {"movies": traktMoviesToAdd}
-            # logger.debug("Movies to add: %s" % moviesToAdd)
-            try:
-                self.sync.traktapi.addToCollection(moviesToAdd)
-            except Exception as ex:  # noqa: BLE001 - preserve the existing broad failure boundary
-                message = utilities.createError(ex)
-                logging.fatal(message)
+            self.sync.traktapi.addToCollection({"movies": traktMoviesToAdd})
 
             self.sync.UpdateProgress(
                 toPercent, line2=kodiUtilities.getString(32085) % len(traktMoviesToAdd)
@@ -268,12 +250,7 @@ class SyncMovies:
                 line2=kodiUtilities.getString(32076) % len(traktMoviesToRemove),
             )
 
-            moviesToRemove = {"movies": traktMoviesToRemove}
-            try:
-                self.sync.traktapi.removeFromCollection(moviesToRemove)
-            except Exception as ex:  # noqa: BLE001 - preserve the existing broad failure boundary
-                message = utilities.createError(ex)
-                logging.fatal(message)
+            self.sync.traktapi.removeFromCollection({"movies": traktMoviesToRemove})
 
             self.sync.UpdateProgress(
                 toPercent,
@@ -319,32 +296,16 @@ class SyncMovies:
                 fromPercent,
                 line2=kodiUtilities.getString(32064) % len(traktMoviesToUpdate),
             )
-            # Send request to update playcounts on Trakt.tv
-            chunksize = 200
-            chunked_movies = utilities.chunks(
-                [movie for movie in traktMoviesToUpdate], chunksize
-            )
-            errorcount = 0
-            x = float(len(traktMoviesToUpdate))
-            for i, (chunk) in enumerate(chunked_movies, start=1):
-                if self.sync.IsCanceled():
-                    return
-                y = ((i / x) * (toPercent - fromPercent)) + fromPercent
-                self.sync.UpdateProgress(
-                    int(y),
-                    line2=kodiUtilities.getString(32093) % (min(x, i * chunksize), x),
-                )
+            if not self.sync.upload_batches(
+                self.sync.traktapi.addHistoryBatch,
+                "movies",
+                traktMoviesToUpdate,
+                fromPercent,
+                toPercent,
+                32093,
+            ):
+                return
 
-                params = {"movies": chunk}
-                # logger.debug("moviechunk: %s" % params)
-                try:
-                    self.sync.traktapi.addToHistory(params)
-                except Exception as ex:  # noqa: BLE001 - preserve the existing broad failure boundary
-                    message = utilities.createError(ex)
-                    logging.fatal(message)
-                    errorcount += 1
-
-            logger.debug(f"[Movies Sync] Movies updated: {errorcount:d} error(s)")
             self.sync.UpdateProgress(
                 toPercent,
                 line2=kodiUtilities.getString(32087) % len(traktMoviesToUpdate),
@@ -465,15 +426,10 @@ class SyncMovies:
                 line1="",
                 line2=kodiUtilities.getString(32126) % len(kodiMoviesToUpdate),
             )
-            # If library item doesn't have a runtime set get it from
-            # Trakt to avoid later using 0 in runtime * progress_pct.
             for movie in kodiMoviesToUpdate:
                 if not movie["runtime"]:
-                    movie["runtime"] = (
-                        self.sync.traktapi.getMovieSummary(
-                            movie["ids"]["trakt"], extended="full"
-                        ).runtime
-                        * 60
+                    movie["runtime"] = self.sync.traktapi.getRuntimeSeconds(
+                        movie["ids"]["trakt"]
                     )
             # need to calculate the progress in int from progress in percent from Trakt
             # split movie list into chunks of 50
@@ -554,7 +510,7 @@ class SyncMovies:
 
                 moviesRatings = {"movies": traktMoviesToUpdate}
 
-                self.sync.traktapi.addRating(moviesRatings)
+                self.sync.traktapi.addRatingBatch(moviesRatings)
 
             kodiMoviesToUpdate = utilities.compareMovies(
                 updateKodiTraktMovies,

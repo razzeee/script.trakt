@@ -1,14 +1,44 @@
 import logging
+from collections.abc import Callable
 from typing import Any
 
 import xbmc
 import xbmcgui
 
-from resources.lib import syncEpisodes, syncMovies
-from resources.lib.kodiUtilities import getSettingAsBool
+from resources.lib import syncEpisodes, syncMovies, utilities
+from resources.lib.kodiUtilities import getSettingAsBool, getString, notification
+from resources.lib.traktapi import SYNC_MESSAGES, TraktSyncError
 
 progress = xbmcgui.DialogProgress()
 logger = logging.getLogger(__name__)
+
+BATCH_SIZES = {"shows": 50, "movies": 200}
+
+
+def notify_sync_failure(error: TraktSyncError) -> None:
+    title = getString(32209)
+    if error.status == 429:
+        title = getString(32210)
+    elif error.status is not None:
+        title = getString(32211) % error.status
+
+    path = error.path or ""
+    operation = SYNC_MESSAGES.get(path)
+    if path.startswith(("/movies/", "/shows/")):
+        operation = 32219
+    message = getString(operation or 32212)
+    if error.retry_after is not None:
+        minutes, seconds = divmod(error.retry_after, 60)
+        guidance = (
+            getString(32213) % (minutes, seconds)
+            if minutes
+            else getString(32214) % seconds
+        )
+    elif error.status == 429:
+        guidance = getString(32215)
+    else:
+        guidance = getString(32216)
+    notification(title, f"{message} {guidance}", time=9000)
 
 
 class Sync:
@@ -88,28 +118,60 @@ class Sync:
     def sync(self) -> None:
         logger.debug("Starting synchronization with Trakt.tv")
 
-        if self.__syncCheck("movies"):
-            if self.library in ["all", "movies"]:
-                syncMovies.SyncMovies(self, progress)
-            else:
-                logger.debug("Movie sync is being skipped for this manual sync.")
-        else:
-            logger.debug("Movie sync is disabled, skipping.")
-
-        if self.__syncCheck("episodes"):
-            if self.library in ["all", "episodes"]:
-                if not (self.__syncCheck("movies") and self.IsCanceled()):
-                    syncEpisodes.SyncEpisodes(self, progress)
+        try:
+            if self.__syncCheck("movies"):
+                if self.library in ["all", "movies"]:
+                    syncMovies.SyncMovies(self, progress)
                 else:
-                    logger.debug(
-                        "Episode sync is being skipped because movie sync was canceled."
-                    )
+                    logger.debug("Movie sync is being skipped for this manual sync.")
             else:
-                logger.debug("Episode sync is being skipped for this manual sync.")
-        else:
-            logger.debug("Episode sync is disabled, skipping.")
+                logger.debug("Movie sync is disabled, skipping.")
+
+            if self.__syncCheck("episodes"):
+                if self.library in ["all", "episodes"]:
+                    if not (self.__syncCheck("movies") and self.IsCanceled()):
+                        syncEpisodes.SyncEpisodes(self, progress)
+                    else:
+                        logger.debug(
+                            "Episode sync is being skipped because movie sync was canceled."
+                        )
+                else:
+                    logger.debug("Episode sync is being skipped for this manual sync.")
+            else:
+                logger.debug("Episode sync is disabled, skipping.")
+        except TraktSyncError as exc:
+            logger.warning(f"[Sync] Trakt sync stopped: {exc}")
+            manual = self.show_progress and not self.run_silent
+            if manual:
+                progress.close()
+            if manual or self.show_notification:
+                notify_sync_failure(exc)
+            return
 
         logger.debug("[Sync] Finished synchronization with Trakt.tv")
+
+    def upload_batches(
+        self,
+        write: Callable[[dict], None],
+        media_type: str,
+        items: list,
+        start: int,
+        end: int,
+        message_id: int,
+    ) -> bool:
+        total = len(items)
+        sent = 0
+        message = getString(message_id)
+        for batch in utilities.chunks(items, BATCH_SIZES[media_type]):
+            if self.IsCanceled():
+                return False
+            write({media_type: batch})
+            sent += len(batch)
+            self.UpdateProgress(
+                int(start + sent / total * (end - start)),
+                line2=message % (sent, total),
+            )
+        return True
 
     def IsCanceled(self) -> bool:
         if self.show_progress and not self.run_silent and progress.iscanceled():

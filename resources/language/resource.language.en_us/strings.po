@@ -776,3 +776,87 @@ msgstr ""
 msgctxt "#42191"
 msgid "Optional password needed to authenticate with the proxy."
 msgstr ""
+
+msgctxt "#32193"
+msgid "Updating watched status for %i of %i shows on Trakt"
+msgstr ""
+
+msgctxt "#32200"
+msgid "Reading the movie collection failed."
+msgstr ""
+
+msgctxt "#32201"
+msgid "Reading the TV collection failed."
+msgstr ""
+
+msgctxt "#32202"
+msgid "Reading movie watch history failed."
+msgstr ""
+
+msgctxt "#32203"
+msgid "Reading episode watch history failed."
+msgstr ""
+
+msgctxt "#32204"
+msgid "Updating the collection failed."
+msgstr ""
+
+msgctxt "#32205"
+msgid "Removing items from the collection failed."
+msgstr ""
+
+msgctxt "#32206"
+msgid "Uploading watch history failed."
+msgstr ""
+
+msgctxt "#32207"
+msgid "Uploading ratings failed."
+msgstr ""
+
+msgctxt "#32208"
+msgid "Reading ratings failed."
+msgstr ""
+
+msgctxt "#32209"
+msgid "Trakt sync failed"
+msgstr ""
+
+msgctxt "#32210"
+msgid "Trakt rate limit (HTTP 429)"
+msgstr ""
+
+msgctxt "#32211"
+msgid "Trakt sync failed (HTTP %i)"
+msgstr ""
+
+msgctxt "#32212"
+msgid "Trakt sync stopped."
+msgstr ""
+
+msgctxt "#32213"
+msgid "Try again in %im %02is."
+msgstr ""
+
+msgctxt "#32214"
+msgid "Try again in %is."
+msgstr ""
+
+msgctxt "#32215"
+msgid "Try again later."
+msgstr ""
+
+msgctxt "#32216"
+msgid "Check the Kodi log for details."
+msgstr ""
+
+msgctxt "#32217"
+msgid "Reading playback progress failed."
+msgstr ""
+
+msgctxt "#32218"
+msgid "Refreshing Trakt authorization failed."
+msgstr ""
+
+msgctxt "#32219"
+msgid "Reading the runtime failed."
+msgstr ""
