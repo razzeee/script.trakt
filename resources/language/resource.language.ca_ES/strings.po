@@ -5,24 +5,25 @@
 msgid ""
 msgstr ""
 "Project-Id-Version: XBMC Addons\n"
-"Report-Msgid-Bugs-To: alanwww1@xbmc.org\n"
+"Report-Msgid-Bugs-To: translations@kodi.tv\n"
 "POT-Creation-Date: YEAR-MO-DA HO:MI+ZONE\n"
-"PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
-"Last-Translator: Kodi Translation Team\n"
-"Language-Team: Catalan (http://www.transifex.com/projects/p/xbmc-addons/language/ca/)\n"
-"Language: ca\n"
+"PO-Revision-Date: 2026-12-13 19:18+0000\n"
+"Last-Translator: Xean <xeanhort007@gmail.com>\n"
+"Language-Team: Catalan (Spain) <https://kodi.weblate.cloud/projects/kodi-add-ons-scripts/script-trakt/ca_es/>\n"
+"Language: ca_ES\n"
 "MIME-Version: 1.0\n"
 "Content-Type: text/plain; charset=UTF-8\n"
 "Content-Transfer-Encoding: 8bit\n"
-"Plural-Forms: nplurals=2; plural=(n != 1);\n"
+"Plural-Forms: nplurals=2; plural=n != 1;\n"
+"X-Generator: Weblate 2026.12.2\n"
 
 msgctxt "Addon Summary"
 msgid "TV and movie scrobbler for Trakt.tv"
-msgstr ""
+msgstr "Scrobbler de sèries i pel·lícules per a Trakt.tv"
 
 msgctxt "Addon Description"
 msgid "Automatically scrobble all TV episodes and movies you are watching to Trakt.tv! Keep a comprehensive history of everything you've watched and be part of a global community of TV and movie enthusiasts. Sign up for a free account at http://trakt.tv and get a ton of features:[CR][CR]- Automatically scrobble what you're watching[CR]- Mobile apps for iPhone, iPad, Android, and Windows Phone[CR]- Share what you're watching (in real time) and rating to facebook and twitter[CR]- Personalized calendar so you never miss a TV show[CR]- Follow your friends and people you're interesed in[CR]- Use watchlists so you don't forget to what to watch[CR]- Track your media collections and impress your friends[CR]- Create custom lists around any topics you choose[CR]- Easily track your TV show progress across all seasons and episodes[CR]- Track your progress against industry lists such as the IMDb Top 250[CR]- Discover new shows and movies based on your viewing habits[CR]- Widgets for your forum signature[CR][CR]What can this addon do?[CR][CR]- Automatically scrobble all TV episodes and movies you are watching[CR]- Sync your TV episode and movie collections to Trakt (triggered after a library update)[CR]- Auto clean your Trakt collection so that it matches up with Kodi[CR]- Keep watched statuses synced between Kodi and Trakt[CR]- Rate movies and episode after watching them[CR][CR]Special thanks to all who contributed to this plugin! Check the commit history and changelog to see these talented developers."
-msgstr ""
+msgstr "Feu scrobbling a Trakt.tv automàticament de tots els episodis de sèries i pel·lícules que mireu! Manteniu un historial complet de tot el que heu vist i formeu part d'una comunitat global d'entusiastes de les sèries i el cinema. Registreu-vos per obtenir un compte gratuït a http://trakt.tv i aconseguireu un munt de funcions:[CR][CR]- Scrobbling automàtic del que mireu[CR]- Aplicacions mòbils per a iPhone, iPad, Android i Windows Phone[CR]- Compartiu el que mireu (en temps real) i les valoracions a Facebook i Twitter[CR]- Calendari personalitzat perquè no us perdeu mai cap sèrie[CR]- Seguiu els vostres amics i les persones que us interessen[CR]- Utilitzeu llistes de seguiment per no oblidar què voleu mirar[CR]- Feu el seguiment de les vostres col·leccions multimèdia i impressioneu els vostres amics[CR]- Creeu llistes personalitzades sobre qualsevol tema que trieu[CR]- Seguiu fàcilment el vostre progrés en les sèries en totes les temporades i episodis[CR]- Seguiu el vostre progrés respecte a llistes de referència com ara l'IMDb Top 250[CR]- Descobriu sèries i pel·lícules noves basades en els vostres hàbits de visualització[CR]- Ginys per a la vostra signatura dels fòrums[CR][CR]Què pot fer aquest complement?[CR][CR]- Fer scrobbling automàticament de tots els episodis de sèries i pel·lícules que mireu[CR]- Sincronitzar les vostres col·leccions d'episodis i pel·lícules amb Trakt (s'activa després d'una actualització de la biblioteca)[CR]- Netejar automàticament la vostra col·lecció de Trakt perquè coincideixi amb Kodi[CR]- Mantenir sincronitzat l'estat de vist entre Kodi i Trakt[CR]- Valorar pel·lícules i episodis després de veure'ls[CR][CR]Gràcies especialment a tothom qui ha contribuït a aquest complement! Consulteu l'historial de commits i el registre de canvis per conèixer aquests desenvolupadors amb talent."
 
 msgctxt "#32000"
 msgid "General"
@@ -31,7 +32,7 @@ msgstr "General"
 # empty strings from id 32001 to 32002
 msgctxt "#32003"
 msgid "Startup Delay (seconds)"
-msgstr ""
+msgstr "Retard en iniciar (segons)"
 
 msgctxt "#32004"
 msgid "Rating"
@@ -39,19 +40,19 @@ msgstr "Valoració"
 
 msgctxt "#32005"
 msgid "Rate Movie after watching"
-msgstr ""
+msgstr "Valora la pel·lícula després de veure-la"
 
 msgctxt "#32006"
 msgid "Rate TV show Episode after watching"
-msgstr ""
+msgstr "Valora l'episodi de la sèrie després de veure'l"
 
 msgctxt "#32008"
 msgid "Minimum percent watched to display rating dialog"
-msgstr ""
+msgstr "Percentatge mínim vist per mostrar el diàleg de valoració"
 
 msgctxt "#32009"
 msgid "Allow re-rating of media"
-msgstr ""
+msgstr "Permet tornar a valorar el contingut"
 
 msgctxt "#32010"
 msgid "Default rating"
@@ -60,23 +61,23 @@ msgstr "Valoració per defecte"
 # Scrobbling Settings
 msgctxt "#32011"
 msgid "Scrobbling"
-msgstr ""
+msgstr "Scrobbling"
 
 msgctxt "#32012"
 msgid "Scrobble movies"
-msgstr ""
+msgstr "Fes scrobbling de les pel·lícules"
 
 msgctxt "#32013"
 msgid "Scrobble TV show episodes"
-msgstr ""
+msgstr "Fes scrobbling dels episodis de sèries"
 
 msgctxt "#32014"
 msgid "Show notification on scrobble"
-msgstr ""
+msgstr "Mostra una notificació en fer scrobbling"
 
 msgctxt "#32015"
 msgid "Trakt - Scrobbled successfully"
-msgstr ""
+msgstr "Trakt - S'ha fet scrobbling correctament"
 
 msgctxt "#32016"
 msgid "Exclusions"
@@ -84,24 +85,24 @@ msgstr "Exclusions"
 
 msgctxt "#32017"
 msgid "Exclude Live TV"
-msgstr ""
+msgstr "Exclou la TV en directe"
 
 msgctxt "#32018"
 msgid "Exclude HTTP sources"
-msgstr ""
+msgstr "Exclou els orígens HTTP"
 
 msgctxt "#32019"
 msgid "Exclude path"
-msgstr ""
+msgstr "Exclou el camí"
 
 msgctxt "#32020"
 msgid "Folder's path (including subfolders)"
-msgstr ""
+msgstr "Camí de la carpeta (incloses les subcarpetes)"
 
 # empty strings from id 32021 to 32022
 msgctxt "#32023"
 msgid "Can not connect to Trakt"
-msgstr ""
+msgstr "No es pot connectar a Trakt"
 
 msgctxt "#32024"
 msgid "Error"
@@ -110,19 +111,19 @@ msgstr "S'ha produït un error"
 # empty string with id 32025
 msgctxt "#32026"
 msgid "What Did You Think?"
-msgstr ""
+msgstr "Què us ha semblat?"
 
 msgctxt "#32027"
 msgid "Totally Ninja!"
-msgstr ""
+msgstr "Totalment ninja!"
 
 msgctxt "#32028"
 msgid "Weak Sauce :("
-msgstr ""
+msgstr "Fluixet :("
 
 msgctxt "#32029"
 msgid "Terrible"
-msgstr ""
+msgstr "Terrible"
 
 msgctxt "#32030"
 msgid "Bad"
@@ -134,7 +135,7 @@ msgstr "Pobre"
 
 msgctxt "#32032"
 msgid "Meh"
-msgstr ""
+msgstr "Ni fu ni fa"
 
 msgctxt "#32033"
 msgid "Fair"
@@ -142,47 +143,47 @@ msgstr "Just"
 
 msgctxt "#32034"
 msgid "Good"
-msgstr ""
+msgstr "Bé"
 
 msgctxt "#32035"
 msgid "Great"
-msgstr ""
+msgstr "Molt bé"
 
 msgctxt "#32036"
 msgid "Superb"
-msgstr ""
+msgstr "Excel·lent"
 
 msgctxt "#32037"
 msgid "Unrate this movie"
-msgstr ""
+msgstr "Treu la valoració d'aquesta pel·lícula"
 
 msgctxt "#32038"
 msgid "Unrate this show"
-msgstr ""
+msgstr "Treu la valoració d'aquesta sèrie"
 
 msgctxt "#32039"
 msgid "Unrate this episode"
-msgstr ""
+msgstr "Treu la valoració d'aquest episodi"
 
 msgctxt "#32040"
 msgid "Trakt - Rating submitted successfully"
-msgstr ""
+msgstr "Trakt - S'ha enviat la valoració correctament"
 
 msgctxt "#32041"
 msgid "Trakt - Already rated"
-msgstr ""
+msgstr "Trakt - Ja s'ha valorat"
 
 msgctxt "#32042"
 msgid "Trakt - Unrated successfully"
-msgstr ""
+msgstr "Trakt - S'ha tret la valoració correctament"
 
 msgctxt "#32043"
 msgid "Trakt - Already has the same rating"
-msgstr ""
+msgstr "Trakt - Ja té la mateixa valoració"
 
 msgctxt "#32044"
 msgid "Trakt - Problem submitting rating"
-msgstr ""
+msgstr "Trakt - Problema en enviar la valoració"
 
 msgctxt "#32045"
 msgid "Synchronize"
@@ -194,31 +195,31 @@ msgstr "Pel·lícules"
 
 msgctxt "#32047"
 msgid "Add new movies to Trakt collection"
-msgstr ""
+msgstr "Afegeix les pel·lícules noves a la col·lecció de Trakt"
 
 msgctxt "#32048"
 msgid "Add watched movies to Trakt history"
-msgstr ""
+msgstr "Afegeix les pel·lícules vistes a l'historial de Trakt"
 
 msgctxt "#32049"
 msgid "Mark movies from Trakt history as watched in Kodi"
-msgstr ""
+msgstr "Marca com a vistes a Kodi les pel·lícules de l'historial de Trakt"
 
 msgctxt "#32050"
 msgid "TV Episodes"
-msgstr ""
+msgstr "Episodis de sèries"
 
 msgctxt "#32051"
 msgid "Add new TV episodes to Trakt collection"
-msgstr ""
+msgstr "Afegeix els episodis de sèries nous a la col·lecció de Trakt"
 
 msgctxt "#32052"
 msgid "Add watched TV episodes to Trakt history"
-msgstr ""
+msgstr "Afegeix els episodis de sèries vistos a l'historial de Trakt"
 
 msgctxt "#32053"
 msgid "Mark TV episodes from Trakt history as watched in Kodi"
-msgstr ""
+msgstr "Marca com a vistos a Kodi els episodis de sèries de l'historial de Trakt"
 
 msgctxt "#32054"
 msgid "Service"
@@ -226,19 +227,19 @@ msgstr "Servei"
 
 msgctxt "#32055"
 msgid "Sync collection on library update or cleaning"
-msgstr ""
+msgstr "Sincronitza la col·lecció en actualitzar o netejar la biblioteca"
 
 msgctxt "#32056"
 msgid "Show sync notifications"
-msgstr ""
+msgstr "Mostra les notificacions de sincronització"
 
 msgctxt "#32057"
 msgid "Remove deleted movies from Trakt collection"
-msgstr ""
+msgstr "Treu les pel·lícules suprimides de la col·lecció de Trakt"
 
 msgctxt "#32058"
 msgid "Remove deleted TV episodes from Trakt collection"
-msgstr ""
+msgstr "Treu els episodis de sèries suprimits de la col·lecció de Trakt"
 
 msgctxt "#32060"
 msgid "Hide notifications during playback"
@@ -246,344 +247,344 @@ msgstr "Amaga les notificacions durant la reproducció"
 
 msgctxt "#32061"
 msgid "Sync started"
-msgstr ""
+msgstr "S'ha iniciat la sincronització"
 
 msgctxt "#32062"
 msgid "Sync complete"
-msgstr ""
+msgstr "S'ha completat la sincronització"
 
 msgctxt "#32063"
 msgid "%i movie(s) will be added to Trakt collection"
-msgstr ""
+msgstr "S'afegiran %i pel·lícula(es) a la col·lecció de Trakt"
 
 msgctxt "#32064"
 msgid "%i movie playcount(s) will be updated on Trakt"
-msgstr ""
+msgstr "S'actualitzaran %i comptador(s) de reproduccions de pel·lícules a Trakt"
 
 msgctxt "#32065"
 msgid "%i movie(s) playcount will be updated in Kodi"
-msgstr ""
+msgstr "S'actualitzarà el comptador de reproduccions de %i pel·lícula(es) a Kodi"
 
 msgctxt "#32066"
 msgid "Movie Sync Complete"
-msgstr ""
+msgstr "S'ha completat la sincronització de pel·lícules"
 
 msgctxt "#32067"
 msgid "Going to add %i show(s) to Trakt collection"
-msgstr ""
+msgstr "S'afegiran %i sèrie(s) a la col·lecció de Trakt"
 
 msgctxt "#32068"
 msgid "Checking for episodes missing from Trakt collection"
-msgstr ""
+msgstr "S'estan comprovant els episodis que falten a la col·lecció de Trakt"
 
 msgctxt "#32069"
 msgid "%i of %i show(s) have episodes added to Trakt collection"
-msgstr ""
+msgstr "%i de %i sèrie(s) tenen episodis afegits a la col·lecció de Trakt"
 
 msgctxt "#32070"
 msgid "Going to update %i show(s) missing watched status"
-msgstr ""
+msgstr "S'actualitzarà l'estat de vist que falta a %i sèrie(s)"
 
 msgctxt "#32071"
 msgid "Checking watched episodes on Trakt"
-msgstr ""
+msgstr "S'estan comprovant els episodis vistos a Trakt"
 
 msgctxt "#32072"
 msgid "%i show(s) had missing watched status"
-msgstr ""
+msgstr "A %i sèrie(s) els faltava l'estat de vist"
 
 msgctxt "#32073"
 msgid "%i episodes are being updated"
-msgstr ""
+msgstr "S'estan actualitzant %i episodis"
 
 msgctxt "#32074"
 msgid "Checking watched episodes on Kodi"
-msgstr ""
+msgstr "S'estan comprovant els episodis vistos a Kodi"
 
 msgctxt "#32075"
 msgid "Episode Sync Complete"
-msgstr ""
+msgstr "S'ha completat la sincronització d'episodis"
 
 msgctxt "#32076"
 msgid "%i movie(s) will be removed from Trakt collection"
-msgstr ""
+msgstr "Es trauran %i pel·lícula(es) de la col·lecció de Trakt"
 
 msgctxt "#32077"
 msgid "Cleaning Trakt TV show collection"
-msgstr ""
+msgstr "S'està netejant la col·lecció de sèries de Trakt"
 
 msgctxt "#32078"
 msgid "episodes are being removed"
-msgstr ""
+msgstr "s'estan traient episodis"
 
 msgctxt "#32079"
 msgid "Loading movies from Kodi"
-msgstr ""
+msgstr "S'estan carregant les pel·lícules de Kodi"
 
 msgctxt "#32080"
 msgid "Movies loaded from Kodi"
-msgstr ""
+msgstr "S'han carregat les pel·lícules de Kodi"
 
 msgctxt "#32081"
 msgid "Retrieving movie collection from Trakt"
-msgstr ""
+msgstr "S'està obtenint la col·lecció de pel·lícules de Trakt"
 
 msgctxt "#32082"
 msgid "Retrieving watched movies from Trakt"
-msgstr ""
+msgstr "S'estan obtenint les pel·lícules vistes de Trakt"
 
 msgctxt "#32083"
 msgid "Retrieved movie data from Trakt"
-msgstr ""
+msgstr "S'han obtingut les dades de pel·lícules de Trakt"
 
 msgctxt "#32084"
 msgid "Trakt movie collection is up to date, no movies to add"
-msgstr ""
+msgstr "La col·lecció de pel·lícules de Trakt està al dia, no hi ha cap pel·lícula per afegir"
 
 msgctxt "#32085"
 msgid "%i movie(s) were added to your Trakt collection"
-msgstr ""
+msgstr "S'han afegit %i pel·lícula(es) a la vostra col·lecció de Trakt"
 
 msgctxt "#32086"
 msgid "Trakt movie playcounts are up to date"
-msgstr ""
+msgstr "Els comptadors de reproduccions de pel·lícules de Trakt estan al dia"
 
 msgctxt "#32087"
 msgid "Playcounts updated for %i movie(s) on Trakt"
-msgstr ""
+msgstr "S'han actualitzat els comptadors de reproduccions de %i pel·lícula(es) a Trakt"
 
 msgctxt "#32088"
 msgid "Kodi movie playcounts are up to date"
-msgstr ""
+msgstr "Els comptadors de reproduccions de pel·lícules de Kodi estan al dia"
 
 msgctxt "#32089"
 msgid "Updating %i of %i movie playcount(s) in Kodi"
-msgstr ""
+msgstr "S'estan actualitzant %i de %i comptador(s) de reproduccions de pel·lícules a Kodi"
 
 msgctxt "#32090"
 msgid "Playcounts updated for %i movie(s) in Kodi"
-msgstr ""
+msgstr "S'han actualitzat els comptadors de reproduccions de %i pel·lícula(es) a Kodi"
 
 msgctxt "#32091"
 msgid "Trakt movie collection is up to date, no movies removed"
-msgstr ""
+msgstr "La col·lecció de pel·lícules de Trakt està al dia, no s'ha tret cap pel·lícula"
 
 msgctxt "#32092"
 msgid "%i movie(s) were removed from your Trakt collection"
-msgstr ""
+msgstr "S'han tret %i pel·lícula(es) de la vostra col·lecció de Trakt"
 
 msgctxt "#32093"
 msgid "Updating %i of %i movie playcount(s) on Trakt"
-msgstr ""
+msgstr "S'estan actualitzant %i de %i comptador(s) de reproduccions de pel·lícules a Trakt"
 
 msgctxt "#32094"
 msgid "Loading episode data from Kodi"
-msgstr ""
+msgstr "S'estan carregant les dades d'episodis de Kodi"
 
 msgctxt "#32095"
 msgid "Loading shows from Kodi"
-msgstr ""
+msgstr "S'estan carregant les sèries de Kodi"
 
 msgctxt "#32096"
 msgid "Shows loaded from Kodi"
-msgstr ""
+msgstr "S'han carregat les sèries de Kodi"
 
 msgctxt "#32097"
 msgid "Parsing %i of %i episode data from Kodi"
-msgstr ""
+msgstr "S'estan analitzant les dades d'episodis %i de %i de Kodi"
 
 msgctxt "#32098"
 msgid "Loaded episode data from Kodi"
-msgstr ""
+msgstr "S'han carregat les dades d'episodis de Kodi"
 
 msgctxt "#32099"
 msgid "Loading episode data from Trakt"
-msgstr ""
+msgstr "S'estan carregant les dades d'episodis de Trakt"
 
 msgctxt "#32100"
 msgid "Retrieving episode collection from Trakt"
-msgstr ""
+msgstr "S'està obtenint la col·lecció d'episodis de Trakt"
 
 msgctxt "#32101"
 msgid "Retrieving watched episodes from Trakt"
-msgstr ""
+msgstr "S'estan obtenint els episodis vistos de Trakt"
 
 msgctxt "#32102"
 msgid "Parsing episode data %i of %i from Trakt"
-msgstr ""
+msgstr "S'estan analitzant les dades d'episodis %i de %i de Trakt"
 
 msgctxt "#32103"
 msgid "Retrieved episode data from Trakt"
-msgstr ""
+msgstr "S'han obtingut les dades d'episodis de Trakt"
 
 msgctxt "#32104"
 msgid "Trakt episode collection is up to date, no episodes to add"
-msgstr ""
+msgstr "La col·lecció d'episodis de Trakt està al dia, no hi ha cap episodi per afegir"
 
 msgctxt "#32105"
 msgid "%i episode(s) were added to your Trakt collection"
-msgstr ""
+msgstr "S'han afegit %i episodi(s) a la vostra col·lecció de Trakt"
 
 msgctxt "#32106"
 msgid "Trakt episode playcounts are up to date"
-msgstr ""
+msgstr "Els comptadors de reproduccions d'episodis de Trakt estan al dia"
 
 msgctxt "#32107"
 msgid "Kodi episode playcounts are up to date"
-msgstr ""
+msgstr "Els comptadors de reproduccions d'episodis de Kodi estan al dia"
 
 msgctxt "#32108"
 msgid "Updating %i of %i episode playcount(s) in Kodi"
-msgstr ""
+msgstr "S'estan actualitzant %i de %i comptador(s) de reproduccions d'episodis a Kodi"
 
 msgctxt "#32109"
 msgid "Playcounts updated for %i show(s) in Kodi"
-msgstr ""
+msgstr "S'han actualitzat els comptadors de reproduccions de %i sèrie(s) a Kodi"
 
 msgctxt "#32110"
 msgid "Trakt episode collection is clean, no episodes to remove"
-msgstr ""
+msgstr "La col·lecció d'episodis de Trakt està neta, no hi ha cap episodi per treure"
 
 msgctxt "#32111"
 msgid "%i episode(s) are being removed from your Trakt collection"
-msgstr ""
+msgstr "S'estan traient %i episodi(s) de la vostra col·lecció de Trakt"
 
 msgctxt "#32112"
 msgid "%i episode(s) were removed from your Trakt collection"
-msgstr ""
+msgstr "S'han tret %i episodi(s) de la vostra col·lecció de Trakt"
 
 msgctxt "#32113"
 msgid "Trakt - Marked as watched"
-msgstr ""
+msgstr "Trakt - S'ha marcat com a vist"
 
 msgctxt "#32114"
 msgid "Trakt - Failed marking as watched"
-msgstr ""
+msgstr "Trakt - No s'ha pogut marcar com a vist"
 
 msgctxt "#32115"
 msgid "%d episode(s) of '%s'"
-msgstr ""
+msgstr "%d episodi(s) de «%s»"
 
 msgctxt "#32116"
 msgid "Enable debug mode"
-msgstr ""
+msgstr "Habilita el mode de depuració"
 
 msgctxt "#32117"
 msgid "Sync movie playback progress to Kodi"
-msgstr ""
+msgstr "Sincronitza el progrés de reproducció de les pel·lícules a Kodi"
 
 msgctxt "#32118"
 msgid "Sync episode playback progress to Kodi"
-msgstr ""
+msgstr "Sincronitza el progrés de reproducció dels episodis a Kodi"
 
 msgctxt "#32119"
 msgid "Retrieving episode playback progress from Trakt"
-msgstr ""
+msgstr "S'està obtenint el progrés de reproducció dels episodis de Trakt"
 
 msgctxt "#32120"
 msgid "Parsing episode playback progress %i of %i from Trakt"
-msgstr ""
+msgstr "S'està analitzant el progrés de reproducció dels episodis %i de %i de Trakt"
 
 msgctxt "#32121"
 msgid "Retrieved episode playback progress from Trakt"
-msgstr ""
+msgstr "S'ha obtingut el progrés de reproducció dels episodis de Trakt"
 
 msgctxt "#32122"
 msgid "Retrieving movie playback progress from Trakt"
-msgstr ""
+msgstr "S'està obtenint el progrés de reproducció de les pel·lícules de Trakt"
 
 msgctxt "#32123"
 msgid "Parsing movie playback progress %i of %i from Trakt"
-msgstr ""
+msgstr "S'està analitzant el progrés de reproducció de les pel·lícules %i de %i de Trakt"
 
 msgctxt "#32124"
 msgid "Retrieved movie playback progress from Trakt"
-msgstr ""
+msgstr "S'ha obtingut el progrés de reproducció de les pel·lícules de Trakt"
 
 msgctxt "#32125"
 msgid "Kodi movie playback progress is up to date"
-msgstr ""
+msgstr "El progrés de reproducció de les pel·lícules de Kodi està al dia"
 
 msgctxt "#32126"
 msgid "%i movie(s) playback progress will be updated in Kodi"
-msgstr ""
+msgstr "S'actualitzarà el progrés de reproducció de %i pel·lícula(es) a Kodi"
 
 msgctxt "#32127"
 msgid "Updating %i of %i movie(s) playback progress in Kodi"
-msgstr ""
+msgstr "S'està actualitzant el progrés de reproducció de %i de %i pel·lícula(es) a Kodi"
 
 msgctxt "#32128"
 msgid "Playback progress updated for %i movie(s) in Kodi"
-msgstr ""
+msgstr "S'ha actualitzat el progrés de reproducció de %i pel·lícula(es) a Kodi"
 
 msgctxt "#32129"
 msgid "Kodi episode playback progress is up to date"
-msgstr ""
+msgstr "El progrés de reproducció dels episodis de Kodi està al dia"
 
 msgctxt "#32130"
 msgid "Updating %i of %i episode(s) playback progress in Kodi"
-msgstr ""
+msgstr "S'està actualitzant el progrés de reproducció de %i de %i episodi(s) a Kodi"
 
 msgctxt "#32131"
 msgid "Playback progress updated for %i episode(s) in Kodi"
-msgstr ""
+msgstr "S'ha actualitzat el progrés de reproducció de %i episodi(s) a Kodi"
 
 msgctxt "#32132"
 msgid "Unrate this season"
-msgstr ""
+msgstr "Treu la valoració d'aquesta temporada"
 
 msgctxt "#32133"
 msgid "Manage Movie's Lists"
-msgstr ""
+msgstr "Gestiona les llistes de la pel·lícula"
 
 msgctxt "#32134"
 msgid "Manage Show's Lists"
-msgstr ""
+msgstr "Gestiona les llistes de la sèrie"
 
 msgctxt "#32135"
 msgid "Remove from Watchlist"
-msgstr ""
+msgstr "Treu de la llista de seguiment"
 
 msgctxt "#32136"
 msgid "Add to watchlist"
-msgstr ""
+msgstr "Afegeix a la llista de seguiment"
 
 msgctxt "#32137"
 msgid "Rate this movie"
-msgstr ""
+msgstr "Valora aquesta pel·lícula"
 
 msgctxt "#32138"
 msgid "Rate this show"
-msgstr ""
+msgstr "Valora aquesta sèrie"
 
 msgctxt "#32139"
 msgid "Rate this episode"
-msgstr ""
+msgstr "Valora aquest episodi"
 
 msgctxt "#32140"
 msgid "Toggle watched"
-msgstr ""
+msgstr "Alterna vist/no vist"
 
 msgctxt "#32141"
 msgid "Manage all lists"
-msgstr ""
+msgstr "Gestiona totes les llistes"
 
 msgctxt "#32142"
 msgid "Update all tags"
-msgstr ""
+msgstr "Actualitza totes les etiquetes"
 
 msgctxt "#32143"
 msgid "Synchronize library"
-msgstr ""
+msgstr "Sincronitza la biblioteca"
 
 msgctxt "#32144"
 msgid "How do I authorize the trakt addon to access my trakt.tv account?"
-msgstr ""
+msgstr "Com puc autoritzar el complement trakt perquè accedeixi al meu compte de trakt.tv?"
 
 # empty strings from id 32145 to 32146
 msgctxt "#32147"
 msgid "Trakt.tv PIN Authorization Failed"
-msgstr ""
+msgstr "Ha fallat l'autorització amb PIN de Trakt.tv"
 
 msgctxt "#32149"
 msgid "Rate this Season"
@@ -591,19 +592,19 @@ msgstr "Valora aquesta temporada"
 
 msgctxt "#32150"
 msgid "You will be reminded in 24 hours"
-msgstr ""
+msgstr "Us ho recordarem d'aquí a 24 hores"
 
 msgctxt "#32151"
 msgid "Use Addon Settings later if you change your mind"
-msgstr ""
+msgstr "Si canvieu d'opinió, més endavant podeu utilitzar la configuració del complement"
 
 msgctxt "#32152"
 msgid "Trakt Authorization Complete"
-msgstr ""
+msgstr "S'ha completat l'autorització de Trakt"
 
 msgctxt "#32153"
 msgid "Trakt Account Authorization"
-msgstr ""
+msgstr "Autorització del compte de Trakt"
 
 msgctxt "#32154"
 msgid "Authorize"
@@ -611,24 +612,24 @@ msgstr "Autoritza"
 
 msgctxt "#32155"
 msgid "Remind Me Later"
-msgstr ""
+msgstr "Recorda-m'ho més tard"
 
 msgctxt "#32156"
 msgid "No Thanks"
-msgstr ""
+msgstr "No, gràcies"
 
 msgctxt "#32157"
 msgid "Account Authorization"
-msgstr ""
+msgstr "Autorització del compte"
 
 # empty string with id 32158
 msgctxt "#32159"
 msgid "Visit {0} or scan the QR code."
-msgstr ""
+msgstr "Visiteu {0} o escanegeu el codi QR."
 
 msgctxt "#32162"
 msgid "The trakt addon CAN NOT be used without authorizing it to access your trakt.tv account."
-msgstr ""
+msgstr "El complement trakt NO es pot utilitzar sense autoritzar-lo a accedir al vostre compte de trakt.tv."
 
 msgctxt "#32163"
 msgid "User"
@@ -636,132 +637,132 @@ msgstr "Usuari"
 
 msgctxt "#32164"
 msgid "Fallback to Title/Year matching if necessary"
-msgstr ""
+msgstr "Recorre a la coincidència per títol/any si cal"
 
 msgctxt "#32165"
 msgid "Trakt - Added to watchlist"
-msgstr ""
+msgstr "Trakt - S'ha afegit a la llista de seguiment"
 
 msgctxt "#32166"
 msgid "Trakt - Failed adding to watchlist"
-msgstr ""
+msgstr "Trakt - No s'ha pogut afegir a la llista de seguiment"
 
 msgctxt "#32167"
 msgid "Offset scrobble start by X minutes"
-msgstr ""
+msgstr "Desplaça l'inici del scrobbling X minuts"
 
 msgctxt "#32168"
 msgid "Sync ratings"
-msgstr ""
+msgstr "Sincronitza les valoracions"
 
 msgctxt "#32169"
 msgid "Kodi movie ratings are up to date"
-msgstr ""
+msgstr "Les valoracions de pel·lícules de Kodi estan actualitzades"
 
 msgctxt "#32170"
 msgid "%i movie(s) ratings will be updated in Kodi"
-msgstr ""
+msgstr "S'actualitzaran les valoracions de %i pel·lícules a Kodi"
 
 msgctxt "#32171"
 msgid "Updating %i of %i movie ratings in Kodi"
-msgstr ""
+msgstr "S'estan actualitzant %i de %i valoracions de pel·lícules a Kodi"
 
 msgctxt "#32172"
 msgid "Ratings updated for %i movie(s) in Kodi"
-msgstr ""
+msgstr "S'han actualitzat les valoracions de %i pel·lícules a Kodi"
 
 msgctxt "#32173"
 msgid "Kodi episode ratings are up to date"
-msgstr ""
+msgstr "Les valoracions d'episodis de Kodi estan actualitzades"
 
 msgctxt "#32174"
 msgid "Updating %i of %i episode ratings in Kodi"
-msgstr ""
+msgstr "S'estan actualitzant %i de %i valoracions d'episodis a Kodi"
 
 msgctxt "#32175"
 msgid "Ratings updated for %i episode(s) in Kodi"
-msgstr ""
+msgstr "S'han actualitzat les valoracions de %i episodis a Kodi"
 
 msgctxt "#32176"
 msgid "Kodi show ratings are up to date"
-msgstr ""
+msgstr "Les valoracions de sèries de Kodi estan actualitzades"
 
 msgctxt "#32177"
 msgid "Updating %i of %i show ratings in Kodi"
-msgstr ""
+msgstr "S'estan actualitzant %i de %i valoracions de sèries a Kodi"
 
 msgctxt "#32178"
 msgid "Ratings updated for %i show(s) in Kodi"
-msgstr ""
+msgstr "S'han actualitzat les valoracions de %i sèries a Kodi"
 
 msgctxt "#32179"
 msgid "Trakt movie ratings are up to date"
-msgstr ""
+msgstr "Les valoracions de pel·lícules de Trakt estan actualitzades"
 
 msgctxt "#32180"
 msgid "%i movie ratings will be updated on Trakt"
-msgstr ""
+msgstr "S'actualitzaran %i valoracions de pel·lícules a Trakt"
 
 msgctxt "#32181"
 msgid "Trakt show ratings are up to date"
-msgstr ""
+msgstr "Les valoracions de sèries de Trakt estan actualitzades"
 
 msgctxt "#32182"
 msgid "%i show ratings will be updated on Trakt"
-msgstr ""
+msgstr "S'actualitzaran %i valoracions de sèries a Trakt"
 
 msgctxt "#32183"
 msgid "Attempt to scrobble MythTV PVR recordings"
-msgstr ""
+msgstr "Intenta fer scrobbling dels enregistraments PVR de MythTV"
 
 msgctxt "#32184"
 msgid "Attempt secondary show title search"
-msgstr ""
+msgstr "Intenta una cerca secundària pel títol de la sèrie"
 
 msgctxt "#32185"
 msgid "Exclude Plugins"
-msgstr ""
+msgstr "Exclou els complements"
 
 msgctxt "#32186"
 msgid "Allow script exclusions"
-msgstr ""
+msgstr "Permet les exclusions des de scripts"
 
 msgctxt "#32187"
 msgid "Override proxy"
-msgstr ""
+msgstr "Substitueix el servidor intermediari"
 
 msgctxt "#42187"
 msgid "Always enable a proxy, regardless of the kodi configuration. The default value is from the kodi configuration, but can be overriden below. The trakt plugin currently only supports HTTP or HTTPS proxies where kodi also supports SOCKS proxies."
-msgstr ""
+msgstr "Habilita sempre un servidor intermediari, independentment de la configuració de Kodi. El valor per defecte prové de la configuració de Kodi, però es pot substituir a continuació. Actualment, el complement de Trakt només admet servidors intermediaris HTTP o HTTPS, mentre que Kodi també admet servidors intermediaris SOCKS."
 
 msgctxt "#32188"
 msgid "Proxy URI"
-msgstr ""
+msgstr "URI del servidor intermediari"
 
 msgctxt "#42188"
 msgid "Location of the proxy server."
-msgstr ""
+msgstr "Ubicació del servidor intermediari."
 
 msgctxt "#32189"
 msgid "Proxy port"
-msgstr ""
+msgstr "Port del servidor intermediari"
 
 msgctxt "#42189"
 msgid "Port of the proxy server."
-msgstr ""
+msgstr "Port del servidor intermediari."
 
 msgctxt "#32190"
 msgid "Username"
-msgstr ""
+msgstr "Nom d'usuari"
 
 msgctxt "#42190"
 msgid "Optional user name needed to authenticate with the proxy."
-msgstr ""
+msgstr "Nom d'usuari opcional necessari per autenticar-se amb el servidor intermediari."
 
 msgctxt "#32191"
 msgid "Password"
-msgstr ""
+msgstr "Contrasenya"
 
 msgctxt "#42191"
 msgid "Optional password needed to authenticate with the proxy."
-msgstr ""
+msgstr "Contrasenya opcional necessària per autenticar-se amb el servidor intermediari."
