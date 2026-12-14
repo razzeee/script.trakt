@@ -1085,21 +1085,22 @@ class traktAPI:
         return progressEpisodes
 
     def getRuntimeSeconds(
-        self, trakt_id: int, episode: tuple[int, int] | None = None
-    ) -> float:
+        self, trakt_id: str | int, episode: tuple[int, int] | None = None
+    ) -> float | None:
         if episode is None:
             path = self._movie_path(trakt_id)
         else:
             path = self._episode_path(trakt_id, *episode)
         response = self._get(f"{path}?extended=full", sync_response=True)
         result = response.data
-        if (
-            not isinstance(result, dict)
-            or type(result.get("runtime")) not in (int, float)
-            or result["runtime"] <= 0
-        ):
-            raise response.error("Missing runtime")
-        return result["runtime"] * 60
+        if not isinstance(result, dict):
+            raise response.error("Invalid runtime response")
+        runtime = result.get("runtime")
+        if runtime is None:
+            return None
+        if type(runtime) not in (int, float):
+            raise response.error("Invalid runtime")
+        return runtime * 60 if runtime > 0 else None
 
     @staticmethod
     def _movie_path(movie_id: str | int) -> str:

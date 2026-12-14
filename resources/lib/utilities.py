@@ -62,6 +62,27 @@ def getFormattedItemName(type: str, info: dict) -> str:
     return s
 
 
+def formatShowEpisodes(show: dict, short: bool = False) -> str:
+    if "seasons" not in show:
+        parts = ["All"]
+    else:
+        parts = []
+        for season in show["seasons"]:
+            if short:
+                part = ", ".join(
+                    f"S{season['number']:02d}E{episode['number']:02d}"
+                    for episode in season["episodes"]
+                )
+            else:
+                episodes = ", ".join(
+                    str(episode["number"]) for episode in season.get("episodes", [])
+                )
+                part = f"Season: {season.get('number')}, Episodes: {episodes}"
+            parts.append(part)
+    tvdb_id = show["ids"].get("tvdb", "No id")
+    return f"{show['title']} [tvdb: {tvdb_id}] - {', '.join(parts)}"
+
+
 def __findInList(list_data: list, case_sensitive: bool = True, **kwargs) -> dict | None:
     for item in list_data:
         i = 0
@@ -375,7 +396,7 @@ def compareMovies(
                 elif playback:
                     if "movieid" not in movie_col1:
                         movie_col1["movieid"] = movie_col2["movieid"]
-                    movie_col1["runtime"] = movie_col2["runtime"]
+                    movie_col1["runtime"] = movie_col2.get("runtime")
                     movies.append(movie_col1)
                 elif rating:
                     if (
@@ -516,9 +537,9 @@ def compareEpisodes(
                                                     "ids"
                                                 ]["episodeid"]
                                             }
-                                    eps[ep]["runtime"] = season_col2[season][ep][
+                                    eps[ep]["runtime"] = season_col2[season][ep].get(
                                         "runtime"
-                                    ]
+                                    )
                                 season_diff[season] = eps
                         elif rating:
                             t = list(set(a).intersection(set(b)))

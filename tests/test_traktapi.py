@@ -1,6 +1,5 @@
 import json
 import re
-import sys
 import threading
 import urllib.error
 from http.server import BaseHTTPRequestHandler, HTTPServer
@@ -9,20 +8,6 @@ from types import SimpleNamespace
 from unittest import mock
 
 import pytest
-
-
-class WindowXMLDialog:
-    pass
-
-
-xbmc_mock = mock.Mock()
-sys.modules["xbmc"] = xbmc_mock
-xbmcgui_mock = mock.Mock()
-xbmcgui_mock.WindowXMLDialog = WindowXMLDialog
-sys.modules["xbmcgui"] = xbmcgui_mock
-xbmcaddon_mock = mock.Mock()
-xbmcaddon_mock.Addon.return_value.getAddonInfo.return_value = "3.8.2"
-sys.modules["xbmcaddon"] = xbmcaddon_mock
 
 from resources.lib import kodiUtilities, traktapi, utilities
 from resources.lib.sync import Sync
@@ -475,6 +460,23 @@ def test_required_runtime_reports_http_failure(trakt_server, path, args):
         503,
         65,
     )
+
+
+@pytest.mark.parametrize("data", [{}, {"runtime": None}, {"runtime": 0}])
+def test_missing_runtime_in_successful_response_is_unavailable(trakt_server, data):
+    api, _, responses = trakt_server
+    responses["/movies/1?extended=full"] = [(200, {}, data)]
+
+    assert api.getRuntimeSeconds(1) is None
+
+
+@pytest.mark.parametrize("data", [[], {"runtime": "120"}, {"runtime": True}])
+def test_malformed_runtime_response_stops_sync(trakt_server, data):
+    api, _, responses = trakt_server
+    responses["/movies/1?extended=full"] = [(200, {}, data)]
+
+    with pytest.raises(traktapi.TraktSyncError, match="Invalid runtime"):
+        api.getRuntimeSeconds(1)
 
 
 def test_partial_history_response_prevents_upload(
